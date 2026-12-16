@@ -59,8 +59,8 @@ const LOGIN = `
 <div id="login" class="hidden" style="position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto">
   <form class="card" id="lform" style="max-width:400px;width:100%;padding:28px" autocomplete="on">
     <div style="text-align:center">
-      <div style="width:44px;height:44px;border-radius:12px;background:var(--accent);color:#fff;display:grid;place-items:center;margin:0 auto 12px;font-size:22px">✓</div>
-      <h2 style="margin:0 0 4px">WLDD Satellites Tracker</h2>
+      <img class="logo" src="/logo.png" alt="WLDD" style="height:64px;margin:0 auto 10px">
+      <h2 style="margin:0 0 4px">Satellites Tracker</h2>
       <p class="muted" id="lsub" style="margin:0 0 18px">Sign in to manage your campaigns.</p>
     </div>
     <div class="seg" id="ltabs" style="display:flex;margin-bottom:16px"><button type="button" data-m="in" class="on" style="flex:1">Sign in</button><button type="button" data-m="up" style="flex:1">Create account</button></div>
@@ -119,7 +119,7 @@ const LOGIN = `
 </script>`;
 
 const HEAD = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-  '<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232370cd%22/%3E%3Cpath d=%22M9 16.5l4.5 4.5L23 11.5%22 stroke=%22white%22 stroke-width=%223.2%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E">';
+  '<link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#141414">';
 
 let index = includeAll(read('Index.html'))
   .replace('<base target="_top">', HEAD + '<title>WLDD Satellites Tracker</title>' + SHIM)

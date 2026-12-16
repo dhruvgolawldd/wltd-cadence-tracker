@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232370cd%22/%3E%3Cpath d=%22M9 16.5l4.5 4.5L23 11.5%22 stroke=%22white%22 stroke-width=%223.2%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E"><title>WLDD Satellites Tracker</title><script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#141414"><title>WLDD Satellites Tracker</title><script>
 /* Bridges google.script.run (Apps Script) to the Vercel API. */
 (function () {
   window.google = window.google || {};
@@ -38,12 +38,14 @@
 <style>
 :root {
   color-scheme: light;
-  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f1f3f5; --border: #e3e6ea;
-  --text: #191919; --text-2: #5f6368; --text-3: #8a8f96;
-  --accent: #2370cd; --accent-ink: #ffffff; --accent-soft: #e6f0fc;
-  --good: #0a7d1e; --good-bg: #e3f6e6; --warn: #8a5a00; --warn-bg: #fff3d6;
-  --bad: #b42324; --bad-bg: #fde8e8; --bad-row: #fff6f6; --muted-bg: #eceef1;
-  --series-1: #257de0; --ref: #191919; --grid: #e9ebee;
+  --b-green: #72ce85; --b-pink: #ed4c6f; --b-yellow: #f2c92d; --b-purple: #d37af4; --b-ink: #141414;
+  --bg: #f7f6f3; --surface: #ffffff; --surface-2: #f2f0eb; --border: #e5e1d8;
+  --text: #141414; --text-2: #5d5a55; --text-3: #8b8781;
+  --accent: #8a3dbf; --accent-ink: #ffffff; --accent-soft: #f4e8fb;
+  --btn-bg: #141414; --btn-ink: #ffffff; --btn-shadow: #ed4c6f;
+  --good: #1d7a3c; --good-bg: #e2f5e6; --warn: #845d00; --warn-bg: #fdf2c9;
+  --bad: #c62149; --bad-bg: #fde5eb; --bad-row: #fff4f6; --muted-bg: #ebe8e2;
+  --series-1: #a052d6; --ref: #141414; --grid: #ebe8e2;
   --shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
   --radius: 12px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -51,23 +53,27 @@
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
-    --bg: #111213; --surface: #191919; --surface-2: #222324; --border: #2e3033;
-    --text: #efefef; --text-2: #a8abb0; --text-3: #7c8086;
-    --accent: #338ced; --accent-ink: #ffffff; --accent-soft: #1b2a3d;
-    --good: #4cd264; --good-bg: #14301a; --warn: #f2c14e; --warn-bg: #3a2e10;
-    --bad: #ff7a7a; --bad-bg: #3d1a1b; --bad-row: #231617; --muted-bg: #2a2c2f;
-    --series-1: #338ced; --ref: #efefef; --grid: #2a2c2f;
+    --b-green: #72ce85; --b-pink: #ed4c6f; --b-yellow: #f2c92d; --b-purple: #d37af4; --b-ink: #141414;
+    --bg: #111111; --surface: #1a1a1a; --surface-2: #232323; --border: #2f2f2f;
+    --text: #f2f0eb; --text-2: #aaa69f; --text-3: #7d7a74;
+    --accent: #dba4f8; --accent-ink: #141414; --accent-soft: #2d2137;
+    --btn-bg: #f2c92d; --btn-ink: #141414; --btn-shadow: #ed4c6f;
+    --good: #72ce85; --good-bg: #173020; --warn: #f2c92d; --warn-bg: #352c0e;
+    --bad: #ff7d97; --bad-bg: #3b1820; --bad-row: #21151a; --muted-bg: #2a2a2a;
+    --series-1: #d37af4; --ref: #f2f0eb; --grid: #2a2a2a;
     --shadow: none;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #111213; --surface: #191919; --surface-2: #222324; --border: #2e3033;
-  --text: #efefef; --text-2: #a8abb0; --text-3: #7c8086;
-  --accent: #338ced; --accent-ink: #ffffff; --accent-soft: #1b2a3d;
-  --good: #4cd264; --good-bg: #14301a; --warn: #f2c14e; --warn-bg: #3a2e10;
-  --bad: #ff7a7a; --bad-bg: #3d1a1b; --bad-row: #231617; --muted-bg: #2a2c2f;
-  --series-1: #338ced; --ref: #efefef; --grid: #2a2c2f;
+  --b-green: #72ce85; --b-pink: #ed4c6f; --b-yellow: #f2c92d; --b-purple: #d37af4; --b-ink: #141414;
+  --bg: #111111; --surface: #1a1a1a; --surface-2: #232323; --border: #2f2f2f;
+  --text: #f2f0eb; --text-2: #aaa69f; --text-3: #7d7a74;
+  --accent: #dba4f8; --accent-ink: #141414; --accent-soft: #2d2137;
+  --btn-bg: #f2c92d; --btn-ink: #141414; --btn-shadow: #ed4c6f;
+  --good: #72ce85; --good-bg: #173020; --warn: #f2c92d; --warn-bg: #352c0e;
+  --bad: #ff7d97; --bad-bg: #3b1820; --bad-row: #21151a; --muted-bg: #2a2a2a;
+  --series-1: #d37af4; --ref: #f2f0eb; --grid: #2a2a2a;
   --shadow: none;
 }
 * { box-sizing: border-box; }
@@ -84,8 +90,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border: 1px solid var(--border); background: var(--surface); cursor: pointer; white-space: nowrap; font-weight: 500; }
 .btn:hover { background: var(--surface-2); }
 .btn:disabled { opacity: .55; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.btn.primary:hover { filter: brightness(1.07); }
+.btn.primary { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-ink); font-weight: 600; box-shadow: 2px 2px 0 var(--btn-shadow); transition: transform .08s, box-shadow .08s; }
+.btn.primary:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--btn-shadow); }
+.btn.primary:active:not(:disabled) { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--btn-shadow); }
+.brand-stripe { height: 4px; background: linear-gradient(90deg, var(--b-green) 0 25%, var(--b-purple) 25% 50%, var(--b-pink) 50% 75%, var(--b-yellow) 75%); }
+.logo { display: block; height: 30px; width: auto; }
+:root[data-theme="dark"] .logo { filter: drop-shadow(0 0 .6px #fff) drop-shadow(0 0 .6px #fff); }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .logo { filter: drop-shadow(0 0 .6px #fff) drop-shadow(0 0 .6px #fff); } }
 .btn.danger { color: var(--bad); }
 .btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
 .btn.icon { width: 36px; padding: 0; justify-content: center; }
@@ -120,7 +131,7 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .wrap { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
   .head { display: flex; align-items: center; gap: 12px; margin: 4px 0 16px; }
   .avatar { width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 700;
-    font-size: 18px; color: #fff; background: linear-gradient(135deg, #f58529, #dd2a7b 50%, #8134af); }
+    font-size: 18px; color: #fff; background: linear-gradient(135deg, var(--b-pink), var(--b-purple)); }
   .head h1 { font-size: 18px; margin: 0; line-height: 1.2; word-break: break-all; }
   .head .muted { font-size: 13px; }
   .hero { padding: 18px; display: flex; align-items: center; gap: 16px; }
@@ -149,10 +160,14 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .recent li .t { color: var(--text-2); white-space: nowrap; font-size: 13px; }
   .center { text-align: center; padding: 60px 20px; }
   .foot { text-align: center; color: var(--text-3); font-size: 12px; margin-top: 20px; }
+  .htop { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 2px 0 16px; font-weight: 800; font-size: 13px; color: var(--text-2); }
+  .htop .logo { height: 28px; }
 </style>
 </head>
 <body>
+<div class="brand-stripe"></div>
 <div class="wrap">
+  <div class="htop"><img class="logo" src="/logo.png" alt="WLDD" width="46" height="28"><span>Satellites Tracker</span></div>
   <div id="loading" class="center"><span class="spinner"></span></div>
   <div id="error" class="center hidden"><div style="font-size:40px">🔗</div><h2 style="margin:8px 0">Link not valid</h2><p class="muted" id="errorText"></p></div>
   <div id="app" class="hidden">

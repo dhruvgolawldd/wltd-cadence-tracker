@@ -8,7 +8,7 @@
   .wrap { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
   .head { display: flex; align-items: center; gap: 12px; margin: 4px 0 16px; }
   .avatar { width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 700;
-    font-size: 18px; color: #fff; background: linear-gradient(135deg, #f58529, #dd2a7b 50%, #8134af); }
+    font-size: 18px; color: #fff; background: linear-gradient(135deg, var(--b-pink), var(--b-purple)); }
   .head h1 { font-size: 18px; margin: 0; line-height: 1.2; word-break: break-all; }
   .head .muted { font-size: 13px; }
   .hero { padding: 18px; display: flex; align-items: center; gap: 16px; }
@@ -37,10 +37,14 @@
   .recent li .t { color: var(--text-2); white-space: nowrap; font-size: 13px; }
   .center { text-align: center; padding: 60px 20px; }
   .foot { text-align: center; color: var(--text-3); font-size: 12px; margin-top: 20px; }
+  .htop { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 2px 0 16px; font-weight: 800; font-size: 13px; color: var(--text-2); }
+  .htop .logo { height: 28px; }
 </style>
 </head>
 <body>
+<div class="brand-stripe"></div>
 <div class="wrap">
+  <div class="htop"><img class="logo" src="/logo.png" alt="WLDD" width="46" height="28"><span>Satellites Tracker</span></div>
   <div id="loading" class="center"><span class="spinner"></span></div>
   <div id="error" class="center hidden"><div style="font-size:40px">🔗</div><h2 style="margin:8px 0">Link not valid</h2><p class="muted" id="errorText"></p></div>
   <div id="app" class="hidden">
