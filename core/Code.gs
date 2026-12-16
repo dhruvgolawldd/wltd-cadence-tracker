@@ -437,6 +437,28 @@ function toCsv_(rows) {
 }
 
 /** kind: 'summary' (one row per page) or 'posts' (every submission). */
+/** Everything the Excel export needs, already permission-checked (built into a workbook by lib/xlsx.js). */
+function apiExportWorkbookData(campaignId) {
+  var u = auth_manager_();
+  var c = auth_campaign_(u, campaignId);
+  var today = cad_today_();
+  var b = buildCampaign_(c, db_all_('pages'), postsByPage_(), today);
+  var all = db_all_('posts');
+  var pages = cad_sortPages(b.list).map(function (ps) {
+    var p = ps.page;
+    var posts = all.filter(function (x) { return x.page_id === p.id; })
+      .sort(function (x, y) { return x.submitted_at < y.submitted_at ? -1 : 1; })
+      .map(function (x) { return { url: x.post_url, date: x.date, at: x.submitted_at, review: x.review || '', note: x.review === 'rejected' ? (x.review_note || '') : '' }; });
+    return {
+      username: p.username, profile_url: p.profile_url, handler_name: p.handler_name || '', handler_phone: p.handler_phone || '',
+      status: p.status || 'active', stats: ps.stats, posts: posts
+    };
+  });
+  var out = campaignClient_(c);
+  out.today = today; out.summary = b.summary; out.pages = pages;
+  return out;
+}
+
 function apiExportCsv(campaignId, kind) {
   var u = auth_manager_();
   var c = auth_campaign_(u, campaignId);

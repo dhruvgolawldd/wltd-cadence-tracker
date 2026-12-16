@@ -13,7 +13,7 @@ var SCHEMA = {
 var CONFIG_DEFAULTS = [
   ['admins', '', 'Comma-separated emails who see every campaign. Empty = the script owner only.'],
   ['allowed_domain', '', 'Only manager emails on this domain may sign up (e.g. wldd.in). Empty = any email with the team code.'],
-  ['platforms', 'Hotstar,Netflix,Prime Video,Zee5,SonyLIV,JioCinema,Aha,MX Player,Other', 'Options in the platform dropdown.'],
+  ['platforms', 'JioHotstar,Netflix,Prime Video,Zee5,SonyLIV,Aha,MX Player,Other', 'Options in the platform dropdown.'],
   ['verify_username', 'on', 'on = reject a post link that names a different account than the page. off = skip.'],
   ['count_only_approved', 'off', 'on = a post counts only after a manager approves it in the review queue. off = it counts unless rejected.'],
   ['summary_cc', '', 'Extra emails copied on every daily summary.'],

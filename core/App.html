@@ -330,8 +330,9 @@ function renderCampaign(c) {
   if ($('#revBtn')) $('#revBtn').onclick = function () { reviewModal(c); };
   $('#exp').onclick = function (e) {
     openMenu(e.currentTarget, [
-      { label: 'Campaign report (per page)', run: function () { exportCsv(c.id, 'summary'); } },
-      { label: 'All submitted posts', run: function () { exportCsv(c.id, 'posts'); } }
+      { label: 'Excel report: summary + a tab per page', run: function () { exportXlsx(c.id); } },
+      { label: 'Campaign report (CSV)', run: function () { exportCsv(c.id, 'summary'); } },
+      { label: 'All submitted posts (CSV)', run: function () { exportCsv(c.id, 'posts'); } }
     ]);
   };
   $('#more').onclick = function (e) {
@@ -663,6 +664,19 @@ function reviewModal(c) {
 function exportCsv(id, kind) {
   toast('Preparing CSV…');
   api('apiExportCsv', id, kind).then(function (r) { download(r.filename, r.csv); }).catch(fail);
+}
+
+function exportXlsx(id) {
+  toast('Preparing Excel report…');
+  api('apiExportXlsx', id).then(function (r) {
+    var bin = atob(r.base64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = r.filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }).catch(fail);
 }
 
 // --------------------------------------------------------------- charts --

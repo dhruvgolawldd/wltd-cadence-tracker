@@ -154,6 +154,42 @@ test('schema setup is idempotent (cold starts)', async () => {
   assert.ok(cfg.includes('platforms') && cfg.includes('team_code'));
 });
 
+test('Excel export: summary, all posts and a formatted tab per page; platforms renamed to JioHotstar', async () => {
+  const s = freshDb();
+  const boss = {};
+  await call('signup', [{ name: 'Boss', email: 'boss@wldd.in', password: 'longenough' }], boss);
+  // An older database still lists Hotstar and JioCinema and has a Hotstar campaign.
+  await s.db.query("UPDATE config SET value = 'Hotstar,Netflix,JioCinema,Zee5' WHERE key = 'platforms'");
+  const id = (await call('apiSaveCampaign', [{ name: 'Old one', platform: 'Hotstar', target_per_day: 2, start: today, end: today, owner: 'boss@wldd.in' }], boss)).body.result;
+  s.ready = null; await s.ensureSetup();
+  assert.deepStrictEqual((await call('apiBootstrap', [], boss)).body.result.platforms, ['JioHotstar', 'Netflix', 'Zee5']);
+  assert.strictEqual((await call('apiGetCampaign', [id], boss)).body.result.platform, 'JioHotstar');
+
+  await call('apiAddPages', [id, '@page.one, Rahul, 9876543210\n@page.two'], boss);
+  const pages = (await call('apiGetCampaign', [id], boss)).body.result.pages;
+  const tok = pages.find((p) => p.username === 'page.one').link.split('t=')[1];
+  await call('apiHandlerSubmit', [tok, 'https://www.instagram.com/reel/XLSX111/']);
+  await call('apiHandlerSubmit', [tok, 'https://www.instagram.com/page.one/p/XLSX222/']);
+  const r = await call('apiExportXlsx', [id], boss);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.match(r.body.result.filename, /^Old-one-posts-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const ExcelJS = require('exceljs');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(r.body.result.base64, 'base64'));
+  assert.deepStrictEqual(wb.worksheets.map((w) => w.name), ['Summary', 'All posts', '@page.two', '@page.one'], JSON.stringify(wb.worksheets.map((w) => w.name)));
+  const one = wb.getWorksheet('@page.one');
+  const vals = [];
+  one.eachRow((row) => vals.push(row.values.slice(1).map((v) => (v && v.text) || v)));
+  assert.ok(vals.some((v) => v.includes('/reel/XLSX111/') && v.includes('To review')), JSON.stringify(vals));
+  assert.ok(vals.some((v) => v.includes('/p/XLSX222/') && v.includes('Approved')));
+  assert.strictEqual(one.views[0].state, 'frozen');
+  // Other people's campaigns stay private.
+  const outsider = {};
+  const code = (await call('apiAccountAdminData', [], boss)).body.result.teamCode;
+  await call('signup', [{ name: 'O', email: 'o@wldd.in', password: 'longenough', code }], outsider);
+  assert.notStrictEqual((await call('apiExportXlsx', [id], outsider)).status, 200);
+});
+
 (async () => {
   const quiet = console.log; console.log = (...a) => { if (!/mail skipped/.test(a[0])) quiet(...a); };
   for (const [name, fn] of tests) {
