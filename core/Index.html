@@ -83,6 +83,15 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .sh { font-size: 14px; margin: 20px 0 8px; }
   .sh:first-child { margin-top: 0; }
+  .linkbtn { background: none; border: 0; padding: 2px 0 0; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+  .linkbtn:hover { color: var(--accent); }
+  tr.dayrow > td { background: var(--surface-2); padding: 12px 16px !important; }
+  tr.dayrow > td::before { display: none !important; }
+  .days { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .day .dh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; }
+  .dposts { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+  .dpost { flex: 0 0 280px; display: flex; flex-direction: column; gap: 6px; }
+  @media (max-width: 640px) { .dpost { flex-basis: 82vw; } }
   .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 65vh; overflow: auto; padding: 2px; }
   .rcard { padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
   .rh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }

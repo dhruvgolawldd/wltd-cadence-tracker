@@ -14,8 +14,9 @@ function summary_build_() {
     if (cad_campaignState(c, today) !== 'active') return;
     var b = buildCampaign_(c, pages, pbp, today);
     var behind = cad_sortPages(b.list).filter(function (ps) { return !ps.stats.paused && ps.stats.behind > 0; });
-    var owner = String(c.owner).toLowerCase();
-    (byOwner[owner] = byOwner[owner] || []).push({ campaign: c, summary: b.summary, behind: behind });
+    [String(c.owner).toLowerCase()].concat(campaignManagers_(c)).forEach(function (owner) {
+      (byOwner[owner] = byOwner[owner] || []).push({ campaign: c, summary: b.summary, behind: behind });
+    });
   });
   return { today: today, byOwner: byOwner };
 }

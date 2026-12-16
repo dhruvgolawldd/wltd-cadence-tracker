@@ -268,5 +268,32 @@ test('count_only_approved counts only approved posts', () => {
   assert.strictEqual(C.apiApproveAll(id), 2);
   assert.strictEqual(C.apiGetCampaign(id).pages[0].stats.total, 2);
 });
+test('campaign admins: co-admins can run the campaign, only the owner can change admins or delete', () => {
+  const b = createApp({ now: '2026-12-03 11:00:00' });
+  const C = b.ctx;
+  b.state.user = 'boss@wltd.in';
+  assert.throws(() => C.apiSaveCampaign({ name: 'X', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wltd.in', managers: 'not-an-email' }), /not an email/);
+  const id = C.apiSaveCampaign({ name: 'M', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wltd.in', managers: 'Priya@wltd.in, rahul@wltd.in\nboss@wltd.in' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(C.apiGetCampaign(id).managers)), ['priya@wltd.in', 'rahul@wltd.in']);
+  b.state.user = 'priya@wltd.in';
+  assert.strictEqual(C.apiListCampaigns().length, 1);
+  const g = C.apiGetCampaign(id);
+  assert.strictEqual(g.isOwner, false);
+  C.apiAddPages(id, 'some.page');
+  C.apiSaveCampaign({ id, name: 'M2', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'priya@wltd.in', managers: '' });
+  const after = C.apiGetCampaign(id);
+  assert.strictEqual(after.name, 'M2');
+  assert.strictEqual(after.owner, 'boss@wltd.in', 'co-admin cannot take ownership');
+  assert.strictEqual(after.managers.length, 2, 'co-admin cannot change admins');
+  assert.throws(() => C.apiDeleteCampaign(id), /owner/);
+  b.state.user = 'stranger@wltd.in';
+  assert.throws(() => C.apiGetCampaign(id), /not yours/);
+  b.state.user = 'boss@wltd.in';
+  C.apiSaveCampaign({ id, name: 'M2', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wltd.in', managers: 'rahul@wltd.in' });
+  b.state.user = 'priya@wltd.in';
+  assert.strictEqual(C.apiListCampaigns().length, 0, 'removed co-admin loses access');
+  b.state.user = 'boss@wltd.in';
+  assert.ok(C.apiDeleteCampaign(id));
+});
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

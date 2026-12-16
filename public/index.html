@@ -195,6 +195,15 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .sh { font-size: 14px; margin: 20px 0 8px; }
   .sh:first-child { margin-top: 0; }
+  .linkbtn { background: none; border: 0; padding: 2px 0 0; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+  .linkbtn:hover { color: var(--accent); }
+  tr.dayrow > td { background: var(--surface-2); padding: 12px 16px !important; }
+  tr.dayrow > td::before { display: none !important; }
+  .days { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .day .dh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; }
+  .dposts { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+  .dpost { flex: 0 0 280px; display: flex; flex-direction: column; gap: 6px; }
+  @media (max-width: 640px) { .dpost { flex-basis: 82vw; } }
   .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 65vh; overflow: auto; padding: 2px; }
   .rcard { padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
   .rh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -318,7 +327,7 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
 <main id="view"><div class="empty"><span class="spinner"></span></div></main>
 <script>
 /* Manager dashboard — vanilla JS single-page app talking to Code.gs via google.script.run. */
-var S = { route: '#/', boot: null, campaigns: [], current: null, filters: { q: '', owner: '', platform: '', state: 'active' } };
+var S = { open: {}, route: '#/', boot: null, campaigns: [], current: null, filters: { q: '', owner: '', platform: '', state: 'active' } };
 
 // ----------------------------------------------------------------- utils --
 function $(sel, root) { return (root || document).querySelector(sel); }
@@ -422,6 +431,7 @@ function confirmBox(title, body, okLabel, danger) {
 
 function closeMenu() { var m = $('#menu'); if (m) m.remove(); }
 function openMenu(anchor, items) {
+  items = items.filter(Boolean);
   closeMenu();
   var m = document.createElement('div');
   m.className = 'menu'; m.id = 'menu';
@@ -569,7 +579,8 @@ function renderCampaignRows() {
 // --------------------------------------------------------- campaign form --
 function campaignForm(c) {
   var isNew = !c;
-  c = c || { name: '', platform: S.boot.platforms[0] || '', target_per_day: 3, start: S.boot.today, end: '', owner: S.boot.user };
+  c = c || { name: '', platform: S.boot.platforms[0] || '', target_per_day: 3, start: S.boot.today, end: '', owner: S.boot.user, managers: [], isOwner: true };
+  var canAdmins = isNew || c.isOwner;
   var plats = S.boot.platforms.slice();
   if (c.platform && plats.indexOf(c.platform) < 0) plats.push(c.platform);
   modal('<h2>' + (isNew ? 'New campaign' : 'Edit campaign') + '</h2><div id="ferr" class="err hidden"></div>' +
@@ -578,8 +589,10 @@ function campaignForm(c) {
     '<label class="field"><span>Posts per page per day</span><select class="input" id="ct">' + [1, 2, 3, 4, 5, 6].map(function (n) { return '<option' + (n === +c.target_per_day ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label></div>' +
     '<div class="two"><label class="field"><span>Start date</span><input class="input" type="date" id="cs" value="' + esc(c.start) + '"></label>' +
     '<label class="field"><span>End date</span><input class="input" type="date" id="ce" value="' + esc(c.end) + '"></label></div>' +
-    '<label class="field"><span>Owner (email)</span><input class="input" type="email" id="co" value="' + esc(c.owner) + '"></label>' +
-    '<div class="small muted">Managers see campaigns they own; admins see all.</div>' +
+    (canAdmins ? '<label class="field"><span>Owner (email)</span><input class="input" type="email" id="co" value="' + esc(c.owner) + '"></label>' +
+      '<label class="field"><span>Campaign admins (optional) — emails, one per line or comma-separated</span><textarea class="input" id="cm" rows="3" placeholder="priya@wldd.in, rahul@wldd.in">' + esc((c.managers || []).join('\n')) + '</textarea></label>' +
+      '<div class="small muted">Campaign admins can see and run this campaign (pages, links, reviews, exports) once they sign in with that email. Only the owner can change admins or delete the campaign.</div>'
+    : '<div class="small muted">Owner ' + esc(c.owner) + '. Only the owner can change campaign admins.</div>') +
     '<div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="save">' + (isNew ? 'Create campaign' : 'Save') + '</button></div>',
     function (o) {
       $('#cs', o).onchange = function () {
@@ -590,7 +603,7 @@ function campaignForm(c) {
       };
       $('#save', o).onclick = function () {
         var btn = this;
-        var data = { id: c.id, name: $('#cn', o).value, platform: $('#cp', o).value, target_per_day: +$('#ct', o).value, start: $('#cs', o).value, end: $('#ce', o).value, owner: $('#co', o).value };
+        var data = { id: c.id, name: $('#cn', o).value, platform: $('#cp', o).value, target_per_day: +$('#ct', o).value, start: $('#cs', o).value, end: $('#ce', o).value, owner: canAdmins ? $('#co', o).value : c.owner, managers: canAdmins ? $('#cm', o).value : (c.managers || []) };
         btn.disabled = true;
         api('apiSaveCampaign', data).then(function (id) {
           closeModal(); toast(isNew ? 'Campaign created' : 'Saved');
@@ -616,7 +629,8 @@ function renderCampaign(c) {
   var s = c.summary;
   var day = s.state === 'active' ? 'Day ' + s.daysElapsed + ' of ' + s.daysTotal : (s.state === 'upcoming' ? 'Starts in ' + plural(Math.round((Date.parse(c.start) - Date.parse(c.today)) / 864e5), 'day') : 'Ended');
   var html = '<div class="back" id="back">← All campaigns</div>' +
-    '<div class="title-row"><div><h1>' + esc(c.name) + '</h1><div class="meta">' + stateBadge(s.state) + '<span>' + esc(c.platform) + '</span><span>' + fmtDate(c.start) + ' – ' + fmtDate(c.end) + ' · ' + day + '</span><span>' + c.target_per_day + ' posts/page/day</span><span>Owner ' + esc(c.owner) + '</span></div></div>' +
+    '<div class="title-row"><div><h1>' + esc(c.name) + '</h1><div class="meta">' + stateBadge(s.state) + '<span>' + esc(c.platform) + '</span><span>' + fmtDate(c.start) + ' – ' + fmtDate(c.end) + ' · ' + day + '</span><span>' + c.target_per_day + ' posts/page/day</span><span>Owner ' + esc(c.owner) + '</span>' +
+    (c.managers && c.managers.length ? '<span title="' + esc(c.managers.join(', ')) + '">+ ' + plural(c.managers.length, 'campaign admin') + '</span>' : '') + '</div></div>' +
     '<div class="actions"><button class="btn primary" id="addP">＋ Add pages</button><button class="btn" id="exp">⇩ Export</button><button class="btn icon" id="more" title="More">⋯</button></div></div>';
 
   html += '<div class="kpis">' +
@@ -649,9 +663,9 @@ function renderCampaign(c) {
   };
   $('#more').onclick = function (e) {
     openMenu(e.currentTarget, [
-      { label: 'Edit campaign', run: function () { campaignForm(c); } },
+      { label: c.isOwner ? 'Edit campaign / admins' : 'Edit campaign', run: function () { campaignForm(c); } },
       { label: 'Copy all handler links', run: function () { copyText(c.pages.map(function (p) { return '@' + p.username + ': ' + p.link; }).join('\n')); } },
-      { label: 'Delete campaign', danger: true, run: function () {
+      !c.isOwner ? null : { label: 'Delete campaign', danger: true, run: function () {
         confirmBox('Delete campaign?', 'This deletes <b>' + esc(c.name) + '</b>, its ' + plural(c.pages.length, 'page') + ' and every submitted post from the Sheet. This cannot be undone. Export a report first if you need one.', 'Delete', true).then(function (ok) {
           if (!ok) return;
           api('apiDeleteCampaign', c.id).then(function () { toast('Campaign deleted'); S.campaigns = []; go('#/'); }).catch(fail);
@@ -678,23 +692,30 @@ function pagesTable(c) {
       return '<tr class="' + cls + '" data-id="' + esc(p.id) + '">' +
         '<td><a href="' + esc(p.profile_url) + '" target="_blank" rel="noopener" class="cname">@' + esc(p.username) + '</a>' +
         (p.target_override ? ' <span class="badge neutral" title="Per-page target override">' + p.target_override + '/day</span>' : '') +
-        (p.start && p.start > c.start ? ' <span class="badge neutral" title="Counting posts from this date">from ' + fmtShort(p.start) + '</span>' : '') + '</td>' +
+        (p.start && p.start > c.start ? ' <span class="badge neutral" title="Counting posts from this date">from ' + fmtShort(p.start) + '</span>' : '') +
+        '<div><button class="linkbtn" data-a="day">' + (S.open[p.id] ? '▾ Hide posts' : '▸ Posts by date') + '</button></div></td>' +
         '<td data-l="Today" class="num">' + (st.state === 'active' ? '<b>' + st.todayCount + '</b> / ' + st.todayTarget : '—') + '</td>' +
         '<td data-l="Total" class="num">' + st.total + ' / ' + st.expected + '<div class="bar"><i style="width:' + pct(st.total, st.expected) + '%"></i></div></td>' +
         '<td>' + pageBadge(st) + (st.missed && !st.paused && st.state === 'active' ? '<div class="small muted">' + st.missed + ' from earlier days</div>' : '') +
         (st.toReview ? '<div class="small" style="color:var(--warn)">' + st.toReview + ' to review</div>' : '') + '</td>' +
         '<td data-l="Last post" class="small" title="' + esc(st.lastPostAt) + '">' + ago(st.lastPostAt) + '</td>' +
         '<td><div class="linkcell"><button class="btn sm" data-a="copy">⧉ Copy link</button><code class="hide-sm">' + esc(p.link.replace(/^https?:\/\//, '')) + '</code></div></td>' +
-        '<td class="act r"><button class="btn sm icon ghost" data-a="menu" title="Page actions">⋯</button></td></tr>';
+        '<td class="act r"><button class="btn sm icon ghost" data-a="menu" title="Page actions">⋯</button></td></tr>' +
+        (S.open[p.id] ? '<tr class="dayrow" data-for="' + esc(p.id) + '"><td colspan="7"><div class="days"><div class="empty"><span class="spinner"></span></div></div></td></tr>' : '');
     }).join('') + '</tbody></table>';
 }
 
 function bindPageTable(c) {
   var tb = $('#plist tbody'); if (!tb) return;
+  c.pages.forEach(function (p) { if (S.open[p.id]) loadDays(c, p); });
   tb.onclick = function (e) {
     var b = e.target.closest('button[data-a]'); if (!b) return;
     var p = c.pages.filter(function (x) { return x.id === b.closest('tr').dataset.id; })[0];
     if (b.dataset.a === 'copy') return copyText(p.link);
+    if (b.dataset.a === 'day') {
+      if (S.open[p.id]) delete S.open[p.id]; else S.open[p.id] = 7;
+      $('#plist').innerHTML = pagesTable(c); bindPageTable(c); return;
+    }
     var paused = p.status === 'paused';
     openMenu(b, [
       { label: 'View / add posts', run: function () { postsModal(p); } },
@@ -722,6 +743,39 @@ function bindPageTable(c) {
     ]);
   };
   function st(p) { return p.stats.allPosts; }
+}
+
+/* Posts under a page, one block per day (newest first), each with Instagram's own previews. */
+function addDays(d, n) { var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+function loadDays(c, p) {
+  api('apiPagePosts', p.id).then(function (r) {
+    var row = $('#plist tr.dayrow[data-for="' + p.id + '"]'); if (!row) return;
+    var box = row.querySelector('.days');
+    var target = +p.target_override || +c.target_per_day;
+    var byDate = {};
+    r.posts.forEach(function (x) { (byDate[x.date] = byDate[x.date] || []).push(x); });
+    var from = p.start && p.start > c.start ? p.start : c.start;
+    var first = from, last = c.today < c.end ? c.today : c.end;
+    Object.keys(byDate).forEach(function (d) { if (d > last) last = d; if (d < first) first = d; });
+    var days = [];
+    for (var d = last; d >= first && days.length < 400; d = addDays(d, -1)) days.push(d);
+    if (!days.length || (!r.posts.length && c.today < from)) { box.innerHTML = '<div class="empty">Nothing to show yet — counting starts ' + fmtDate(from) + '.</div>'; return; }
+    var limit = S.open[p.id] || 7, shown = days.slice(0, limit);
+    box.innerHTML = shown.map(function (d) {
+      var list = byDate[d] || [];
+      var counted = list.filter(function (x) { return x.review !== 'rejected'; }).length;
+      var inRange = d >= from && d <= c.end;
+      var tone = !inRange ? 'neutral' : (counted >= target ? 'good' : (d === c.today ? 'warn' : 'bad'));
+      return '<div class="day"><div class="dh"><b>' + (d === c.today ? 'Today · ' : '') + new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + '</b>' +
+        '<span class="badge ' + tone + '">' + counted + ' / ' + target + '</span></div>' +
+        (list.length ? '<div class="dposts">' + list.slice().reverse().map(function (x) {
+          return '<div class="dpost"><div class="small muted" style="display:flex;justify-content:space-between;gap:6px"><span>' + esc(x.submitted_at.slice(11, 16)) + ' IST</span>' + reviewBadge(x.review) + '</div>' + igBlock(x.post_url) + '</div>';
+        }).join('') + '</div>' : '<div class="small muted">No posts' + (tone === 'bad' ? ' — missed' : '') + '</div>') + '</div>';
+    }).join('') + (days.length > limit ? '<div><button class="btn sm" data-more>Show earlier days (' + (days.length - limit) + ' more)</button></div>' : '');
+    var more = box.querySelector('[data-more]');
+    if (more) more.onclick = function () { S.open[p.id] = limit + 7; loadDays(c, p); };
+    igProcess();
+  }).catch(fail);
 }
 
 function addPagesForm(c) {

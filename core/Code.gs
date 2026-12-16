@@ -35,8 +35,18 @@ function auth_manager_() {
   return u;
 }
 
-function auth_canSee_(u, c) {
+/** Co-admins of a campaign: emails the owner added, stored comma-separated. */
+function campaignManagers_(c) {
+  return String(c.managers || '').split(/[\s,;]+/).map(function (e) { return e.trim().toLowerCase(); }).filter(String);
+}
+
+/** Owner (or a global admin): can change who manages the campaign, and delete it. */
+function auth_isOwner_(u, c) {
   return u.isAdmin || String(c.owner).toLowerCase() === u.email;
+}
+
+function auth_canSee_(u, c) {
+  return auth_isOwner_(u, c) || campaignManagers_(c).indexOf(u.email) >= 0;
 }
 
 function auth_campaign_(u, id) {
@@ -83,7 +93,8 @@ function handlerLink_(token) {
 function campaignClient_(c) {
   return {
     id: c.id, name: c.name, platform: c.platform, target_per_day: Number(c.target_per_day) || 0,
-    start: c.start, end: c.end, owner: c.owner, created_at: c.created_at
+    start: c.start, end: c.end, owner: c.owner, created_at: c.created_at,
+    managers: campaignManagers_(c)
   };
 }
 
@@ -116,9 +127,17 @@ function validateCampaign_(d) {
   if (d.end < d.start) throw new Error('End date is before start date.');
   var owner = String(d.owner || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(owner)) throw new Error('Owner must be an email address.');
+  var mgrs = [];
+  (Array.isArray(d.managers) ? d.managers.join(',') : String(d.managers || '')).split(/[\s,;]+/).forEach(function (e) {
+    e = e.trim().toLowerCase();
+    if (!e) return;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('"' + e + '" is not an email address.');
+    if (e !== owner && mgrs.indexOf(e) < 0) mgrs.push(e);
+  });
+  if (mgrs.length > 20) throw new Error('A campaign can have at most 20 admins.');
   return {
     name: name, platform: String(d.platform || 'Other').trim(), target_per_day: target,
-    start: d.start, end: d.end, owner: owner
+    start: d.start, end: d.end, owner: owner, managers: mgrs.join(',')
   };
 }
 
@@ -144,6 +163,7 @@ function apiListCampaigns() {
   return db_all_('campaigns').filter(function (c) { return auth_canSee_(u, c); }).map(function (c) {
     var b = buildCampaign_(c, pages, pbp, today);
     var out = campaignClient_(c);
+    out.isOwner = auth_isOwner_(u, c);
     out.summary = b.summary;
     return out;
   }).sort(function (a, b) {
@@ -174,6 +194,7 @@ function apiGetCampaign(id) {
     };
   }).sort(function (a, b) { return b.total - a.total || b.rate - a.rate; });
   var out = campaignClient_(c);
+  out.isOwner = auth_isOwner_(u, c);
   out.summary = b.summary;
   out.pages = rows;
   out.series = cad_dailySeries(c, b.list, today);
@@ -187,7 +208,8 @@ function apiSaveCampaign(data) {
   var d = validateCampaign_(data || {});
   return withLock_(function () {
     if (data.id) {
-      auth_campaign_(u, data.id);
+      var cur = auth_campaign_(u, data.id);
+      if (!auth_isOwner_(u, cur)) { d.owner = cur.owner; d.managers = cur.managers || ''; }
       db_update_('campaigns', data.id, d);
       return data.id;
     }
@@ -200,7 +222,7 @@ function apiSaveCampaign(data) {
 
 function apiDeleteCampaign(id) {
   var u = auth_manager_();
-  auth_campaign_(u, id);
+  if (!auth_isOwner_(u, auth_campaign_(u, id))) throw new Error('Only the campaign owner or an admin can delete it.');
   return withLock_(function () {
     var pageIds = db_all_('pages').filter(function (p) { return p.campaign_id === id; }).map(function (p) { return p.id; });
     db_deleteWhere_('posts', function (p) { return pageIds.indexOf(p.page_id) >= 0; });
