@@ -1,52 +1,9 @@
 /**
- * Code.gs — web app entry point, auth and the API called by the pages.
- *
- * One script, two deployments (see README):
- *   Manager deployment  — Execute as: Me, Who has access: anyone in your domain.
- *   Handler deployment  — Execute as: Me, Who has access: Anyone.
- * Manager APIs require a signed-in email (empty on the public deployment), so
- * the public deployment can only be used with a valid page token.
+ * Code.gs — the app's API: auth checks, campaigns, pages, posts, CSV export,
+ * handler submissions. Written in Apps Script style (sync, global functions);
+ * lib/runtime.js runs it per request on Vercel against a database snapshot.
+ * Manager APIs require a signed-in email; handler APIs require a page token.
  */
-
-// ---------------------------------------------------------------- entry ----
-
-function doGet(e) {
-  var p = (e && e.parameter) || {};
-  if (p.t !== undefined) {
-    var t = tpl_('Handler');
-    t.token = /^[a-f0-9]{32}$/.test(String(p.t)) ? String(p.t) : '';
-    return t.evaluate()
-      .setTitle('Post tracker')
-      .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
-      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
-  }
-  var user = auth_user_();
-  var tpl = tpl_(user.email ? 'Index' : 'Denied');
-  tpl.reason = user.reason || '';
-  return tpl.evaluate()
-    .setTitle('Cadence Tracker — WLTD')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
-}
-
-/** Used by templates: <?!= include('Styles') ?> */
-function include(name) {
-  if (typeof HTML_BUNDLE !== 'undefined') return HTML_BUNDLE[name];
-  return HtmlService.createHtmlOutputFromFile(name).getContent();
-}
-
-/** Template from an HTML file, or from the one-file bundle (dist/Code.gs). */
-function tpl_(name) {
-  if (typeof HTML_BUNDLE !== 'undefined') return HtmlService.createTemplate(HTML_BUNDLE[name]);
-  return HtmlService.createTemplateFromFile(name);
-}
-
-/** Run once from the editor after pasting the code. */
-function setup() {
-  if (!SpreadsheetApp.getActiveSpreadsheet()) throw new Error('Open this script from the Google Sheet: Extensions > Apps Script.');
-  PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', SpreadsheetApp.getActiveSpreadsheet().getId());
-  db_setup_();
-  Logger.log('Setup done. Tabs: campaigns, pages, posts, config. Now deploy the web app twice (see README).');
-}
 
 // ----------------------------------------------------------------- auth ----
 
@@ -153,8 +110,7 @@ function apiBootstrap() {
     isAdmin: u.isAdmin,
     today: cad_today_(),
     platforms: String(cfg.platforms || '').split(',').map(function (s) { return s.trim(); }).filter(String),
-    handlerUrlSet: !!String(cfg.handler_url || '').trim(),
-    sheetUrl: u.isAdmin ? db_ss_().getUrl() : ''
+    name: u.name || ''
   };
 }
 

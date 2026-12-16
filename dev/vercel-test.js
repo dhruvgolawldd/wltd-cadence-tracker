@@ -1,182 +1,165 @@
-/* Tests for the Vercel layer: API endpoint, sessions, and the Google Sheets store (against a fake Sheets API). */
-process.env.SESSION_SECRET = 'test-secret-0123456789abcdef';
-process.env.ADMINS = 'boss@wltd.in';
+/* Tests for the web layer against a real Postgres engine (PGlite): API, accounts, sessions, storage. */
+process.env.LOCAL_DB = '';
+process.env.CRON_SECRET = 'cs';
 const assert = require('assert');
 const { Readable } = require('stream');
 const handler = require('../lib/handler');
 const auth = require('../lib/auth');
-const { MemoryStore, SheetsStore, fromSerial } = require('../lib/store');
+const { PgStore } = require('../lib/store');
+const { pgliteDb } = require('../lib/db');
 
 let passed = 0;
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
-function call(fn, args, { cookie, contentType = 'application/json', method = 'POST' } = {}) {
+/** Call /api/rpc. Keeps cookies in `jar` like a browser. */
+function call(fn, args, jar = {}, { contentType = 'application/json', method = 'POST' } = {}) {
   const req = Readable.from([JSON.stringify({ fn, args })]);
-  Object.assign(req, { method, url: '/api/rpc', headers: { host: 'cadence.example.com', 'content-type': contentType, cookie: cookie || '' } });
+  Object.assign(req, { method, url: method === 'GET' ? '/api/rpc?fn=' + fn : '/api/rpc', headers: { host: 'cadence.example.com', 'content-type': contentType, cookie: jar.cookie || '' } });
   return new Promise((resolve) => {
-    const res = { headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) { resolve({ status: this.statusCode, body: JSON.parse(b), headers: this.headers }); } };
+    const res = { headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) {
+      const sc = this.headers['set-cookie'];
+      if (sc) jar.cookie = sc.split(';')[0].endsWith('=') ? '' : sc.split(';')[0];
+      resolve({ status: this.statusCode, body: JSON.parse(b), headers: this.headers });
+    } };
     handler.rpc(req, res);
   });
 }
-const cookieFor = (email) => auth.COOKIE + '=' + encodeURIComponent(auth.sign({ email, exp: Date.now() / 1000 + 60 }));
+const freshDb = () => { const s = new PgStore(pgliteDb('')); handler.setStore(s); return s; };
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
-// ------------------------------------------------------------ fake Sheets API
-function fakeSheets() {
-  const sheets = { Sheet1: [] };
-  let nextId = 1;
-  const ids = { Sheet1: 0 };
-  const calls = [];
-  const range = (r) => { const [t, a] = decodeURIComponent(r).split('!'); return { t, a }; };
-  const json = (o, status = 200) => ({ ok: status < 300, status, text: async () => JSON.stringify(o) });
-  const colIdx = (s) => s.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
-  async function fetch(url, opts) {
-    const u = new URL(url);
-    const p = u.pathname.replace(/^\/v4\/spreadsheets\/[^/:]+/, '');
-    const body = opts.body ? JSON.parse(opts.body) : null;
-    calls.push(opts.method + ' ' + p);
-    assert.match(opts.headers.authorization, /^Bearer tok$/);
-    if (p === '' && opts.method === 'GET') return json({ sheets: Object.keys(sheets).map((t) => ({ properties: { title: t, sheetId: ids[t] } })) });
-    if (p === ':batchUpdate') {
-      for (const r of body.requests) {
-        if (r.addSheet) { const t = r.addSheet.properties.title; sheets[t] = []; ids[t] = nextId++; }
-        if (r.deleteSheet) { const t = Object.keys(ids).find((k) => ids[k] === r.deleteSheet.sheetId); delete sheets[t]; delete ids[t]; }
-        if (r.deleteDimension) {
-          const t = Object.keys(ids).find((k) => ids[k] === r.deleteDimension.range.sheetId);
-          sheets[t].splice(r.deleteDimension.range.startIndex, 1);
-        }
-      }
-      return json({});
-    }
-    if (p === '/values:batchGet') {
-      return json({ valueRanges: u.searchParams.getAll('ranges').map((r) => {
-        const { t, a } = range(r);
-        const rows = sheets[t] || [];
-        return { values: a === '1:1' ? rows.slice(0, 1) : rows.map((l) => l.map((v) => (/^\d+$/.test(v) && u.searchParams.get('valueRenderOption') === 'UNFORMATTED_VALUE' ? Number(v) : v))) };
-      }) });
-    }
-    if (p === '/values:batchUpdate') {
-      for (const d of body.data) {
-        const { t, a } = range(d.range);
-        const col = colIdx(a.replace(/\d+/, '')) - 1;
-        sheets[t][0] = sheets[t][0] || [];
-        d.values[0].forEach((v, i) => { sheets[t][0][col + i] = v; });
-      }
-      return json({});
-    }
-    let m = p.match(/^\/values\/(.+):append$/);
-    if (m) { const { t } = range(m[1]); sheets[t].push(...body.values.map((r) => r.map(String))); return json({}); }
-    m = p.match(/^\/values\/(.+)$/);
-    if (m && opts.method === 'GET') {
-      const { t, a } = range(m[1]);
-      if (!sheets[t]) return json({ error: { message: 'Unable to parse range' } }, 400);
-      if (/^[A-Z]+:[A-Z]+$/.test(a)) { const c = colIdx(a.split(':')[0]) - 1; return json({ values: sheets[t].map((l) => [l[c]]) }); }
-      return json({ values: sheets[t].length ? sheets[t] : undefined });
-    }
-    if (m && opts.method === 'PUT') {
-      const { t, a } = range(m[1]);
-      const row = +a.match(/\d+/)[0];
-      sheets[t][row - 1] = body.values[0].map(String);
-      return json({});
-    }
-    throw new Error('fake sheets: unhandled ' + opts.method + ' ' + p);
-  }
-  return { sheets, fetch, calls };
-}
-
-// ------------------------------------------------------------------- tests
-test('handlers need no login; managers do', async () => {
-  handler.setStore(new MemoryStore());
-  let r = await call('apiListCampaigns', []);
-  assert.strictEqual(r.status, 401);
-  r = await call('apiListCampaigns', [], { cookie: cookieFor('boss@wltd.in') });
-  assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.body.result, []);
-  r = await call('apiHandlerGet', ['0'.repeat(32)]);
-  assert.strictEqual(r.status, 200); assert.strictEqual(r.body.result.ok, false);
-});
-test('forged / expired sessions and non-JSON posts are refused', async () => {
-  const forged = auth.COOKIE + '=' + Buffer.from(JSON.stringify({ email: 'boss@wltd.in', exp: 9e9 })).toString('base64url') + '.AAAA';
-  assert.strictEqual((await call('apiListCampaigns', [], { cookie: forged })).status, 401);
-  const expired = auth.COOKIE + '=' + encodeURIComponent(auth.sign({ email: 'boss@wltd.in', exp: 1 }));
-  assert.strictEqual((await call('apiListCampaigns', [], { cookie: expired })).status, 401);
-  assert.strictEqual((await call('apiListCampaigns', [], { cookie: cookieFor('boss@wltd.in'), contentType: 'text/plain' })).status, 415);
-  assert.strictEqual((await call('setup', [], { cookie: cookieFor('boss@wltd.in') })).status, 400, 'only api* functions are callable');
-});
-test('full flow over the API with links on the site origin', async () => {
-  const boss = { cookie: cookieFor('boss@wltd.in') };
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-  const id = (await call('apiSaveCampaign', [{ name: 'Show', platform: 'Netflix', target_per_day: 2, start: today, end: today, owner: 'boss@wltd.in' }], boss)).body.result;
-  await call('apiAddPages', [id, '@one\n@two'], boss);
-  const c = (await call('apiGetCampaign', [id], boss)).body.result;
-  assert.strictEqual(c.pages.length, 2);
-  assert.match(c.pages[0].link, /^https:\/\/cadence\.example\.com\/h\?t=[a-f0-9]{32}$/);
-  const token = c.pages[0].link.split('t=')[1];
-  const s = (await call('apiHandlerSubmit', [token, 'https://www.instagram.com/reel/ABCDE12345/'])).body.result;
-  assert.ok(s.submit.ok, s.submit.error); assert.strictEqual(s.stats.todayCount, 1);
-  const dup = (await call('apiHandlerSubmit', [token, 'instagram.com/reel/ABCDE12345'])).body.result;
-  assert.match(dup.submit.error, /Already/);
-  // other managers can't see it; the admin from ADMINS env can
-  assert.strictEqual((await call('apiListCampaigns', [], { cookie: cookieFor('x@wltd.in') })).body.result.length, 0);
-  assert.strictEqual((await call('apiBootstrap', [], boss)).body.result.isAdmin, true);
-  const r = await call('apiDeleteCampaign', [id], boss);
-  assert.strictEqual(r.status, 200);
-  assert.strictEqual((await call('apiListCampaigns', [], boss)).body.result.length, 0);
-});
-test('session cookie set by login is Secure + HttpOnly on https', async () => {
-  const c = auth.sessionCookie('a@b.co', true);
-  assert.match(c, /HttpOnly/); assert.match(c, /Secure/); assert.match(c, /SameSite=Lax/);
-  assert.strictEqual(auth.verify(decodeURIComponent(c.split(';')[0].split('=')[1])).email, 'a@b.co');
+test('first sign-up becomes admin without a code; others need the team code', async () => {
+  const store = freshDb();
+  assert.strictEqual((await call('publicConfig', [], {}, { method: 'GET' })).body.firstUser, true);
+  const boss = {};
+  let r = await call('signup', [{ name: 'Boss', email: 'Boss@WLDD.in', password: 'longenough' }], boss);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.match(r.headers['set-cookie'], /HttpOnly; SameSite=Lax; Max-Age=\d+; Secure/);
+  const b = (await call('apiBootstrap', [], boss)).body.result;
+  assert.strictEqual(b.user, 'boss@wldd.in'); assert.strictEqual(b.isAdmin, true); assert.strictEqual(b.name, 'Boss');
+  const admin = (await call('apiAccountAdminData', [], boss)).body.result;
+  assert.match(admin.teamCode, /^[A-Z2-9]{8}$/);
+  // no / wrong code
+  assert.strictEqual((await call('signup', [{ name: 'X', email: 'x@wldd.in', password: 'longenough' }])).status, 403);
+  assert.strictEqual((await call('signup', [{ name: 'X', email: 'x@wldd.in', password: 'longenough', code: 'NOPE' }])).status, 403);
+  // domain restriction
+  await call('apiAccountSaveSettings', [{ allowed_domain: '@WLDD.in' }], boss);
+  r = await call('signup', [{ name: 'X', email: 'x@gmail.com', password: 'longenough', code: admin.teamCode.toLowerCase() }]);
+  assert.strictEqual(r.status, 403); assert.match(r.body.error, /@wldd\.in/);
+  const riya = {};
+  r = await call('signup', [{ name: 'Riya', email: 'riya@wldd.in', password: 'longenough', code: admin.teamCode.toLowerCase() }], riya);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.strictEqual((await call('apiBootstrap', [], riya)).body.result.isAdmin, false);
+  assert.strictEqual((await call('apiAccountAdminData', [], riya)).status, 403);
+  assert.strictEqual((await call('signup', [{ name: 'R', email: 'riya@wldd.in', password: 'longenough', code: admin.teamCode }])).status, 409);
+  assert.strictEqual((await store.users()).length, 2);
 });
 
-test('Google Sheets store: setup, insert, update, delete round-trip', async () => {
-  const fake = fakeSheets();
-  const store = new SheetsStore({ spreadsheetId: 'abc', getToken: async () => 'tok', fetchImpl: fake.fetch });
-  handler.setStore(store);
-  const boss = { cookie: cookieFor('boss@wltd.in') };
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-  const id = (await call('apiSaveCampaign', [{ name: 'Sheet test', platform: 'Zee5', target_per_day: 3, start: today, end: today, owner: 'boss@wltd.in' }], boss)).body.result;
-  assert.ok(id, 'created');
-  assert.deepStrictEqual(Object.keys(fake.sheets).sort(), ['campaigns', 'config', 'pages', 'posts'], 'tabs created, blank Sheet1 removed');
-  assert.deepStrictEqual(fake.sheets.pages[0], ['id', 'campaign_id', 'username', 'profile_url', 'target_override', 'token', 'status', 'created_at', 'start']);
-  assert.ok(fake.sheets.config.some((r) => r[0] === 'verify_username'));
-  await call('apiAddPages', [id, 'aa\nbb\ncc'], boss);
+test('login, wrong password, logout, password change kills old sessions', async () => {
+  const jar = {};
+  assert.strictEqual((await call('login', [{ email: 'riya@wldd.in', password: 'wrongwrong' }], jar)).status, 401);
+  assert.strictEqual((await call('login', [{ email: 'nobody@wldd.in', password: 'wrongwrong' }], jar)).status, 401);
+  assert.strictEqual((await call('login', [{ email: 'RIYA@wldd.in', password: 'longenough' }], jar)).status, 200);
+  const other = { cookie: jar.cookie };
+  assert.strictEqual((await call('apiListCampaigns', [], jar)).status, 200);
+  assert.strictEqual((await call('apiAccountChangePassword', ['bad', 'newpassword1'], jar)).status, 400);
+  assert.strictEqual((await call('apiAccountChangePassword', ['longenough', 'newpassword1'], jar)).status, 200);
+  assert.strictEqual((await call('apiListCampaigns', [], jar)).status, 200, 'this browser got a fresh cookie');
+  assert.strictEqual((await call('apiListCampaigns', [], other)).status, 401, 'other sessions are signed out');
+  await call('logout', [], jar);
+  assert.strictEqual((await call('apiListCampaigns', [], jar)).status, 401);
+});
+
+test('forged cookies and non-JSON posts are refused; only api* callable', async () => {
+  const forged = { cookie: auth.COOKIE + '=' + Buffer.from(JSON.stringify({ email: 'boss@wldd.in', v: 'x', exp: 9e9 })).toString('base64url') + '.AAAA' };
+  assert.strictEqual((await call('apiListCampaigns', [], forged)).status, 401);
+  const boss = {}; await call('login', [{ email: 'boss@wldd.in', password: 'longenough' }], boss);
+  assert.strictEqual((await call('apiListCampaigns', [], boss, { contentType: 'text/plain' })).status, 415);
+  assert.strictEqual((await call('sendDailySummary', [], boss)).status, 400);
+});
+
+test('campaign flow: handlers need no login, links on site origin, data persists in Postgres', async () => {
+  const boss = {}; await call('login', [{ email: 'boss@wldd.in', password: 'longenough' }], boss);
+  const id = (await call('apiSaveCampaign', [{ name: 'Show', platform: 'Netflix', target_per_day: 2, start: today, end: today, owner: 'boss@wldd.in' }], boss)).body.result;
+  const add = (await call('apiAddPages', [id, '@one\n@two\ninstagram.com/three'], boss)).body.result;
+  assert.deepStrictEqual(add.added, ['@one', '@two', '@three']);
   let c = (await call('apiGetCampaign', [id], boss)).body.result;
-  assert.strictEqual(c.pages.length, 3);
-  assert.strictEqual(c.target_per_day, 3, 'numbers read back as numbers are fine');
-  const bb = c.pages.find((p) => p.username === 'bb');
-  await call('apiUpdatePage', [bb.id, { status: 'paused', target_override: '4' }], boss);
-  await call('apiRemovePage', [c.pages.find((p) => p.username === 'aa').id, true], boss);
+  assert.match(c.pages[0].link, /^https:\/\/cadence\.example\.com\/h\?t=[a-f0-9]{32}$/);
+  const tok = (u) => c.pages.find((p) => p.username === u).link.split('t=')[1];
+  let s = (await call('apiHandlerSubmit', [tok('one'), 'https://www.instagram.com/reel/ABCDE12345/?igsh=zz'])).body.result;
+  assert.ok(s.submit.ok, s.submit.error); assert.strictEqual(s.stats.todayCount, 1);
+  s = (await call('apiHandlerSubmit', [tok('one'), 'instagram.com/reel/ABCDE12345'])).body.result;
+  assert.match(s.submit.error, /Already/);
+  s = (await call('apiHandlerSubmit', [tok('two'), 'https://www.instagram.com/p/ABCDE12345/'])).body.result;
+  assert.strictEqual(s.submit.ok, false, 'cross-page duplicate caught by the database');
+  assert.match(s.submit.error, /another page/); assert.strictEqual(s.username, 'two');
+  s = (await call('apiHandlerGet', ['0'.repeat(32)])).body.result;
+  assert.strictEqual(s.ok, false);
+  // updates and deletes
+  const two = c.pages.find((p) => p.username === 'two');
+  await call('apiUpdatePage', [two.id, { status: 'paused', target_override: '4' }], boss);
+  await call('apiRemovePage', [c.pages.find((p) => p.username === 'three').id, true], boss);
+  const link = (await call('apiRegenerateLink', [c.pages.find((p) => p.username === 'one').id], boss)).body.result;
+  assert.strictEqual((await call('apiHandlerGet', [tok('one')])).body.result.ok, false, 'old link dead');
+  assert.strictEqual((await call('apiHandlerGet', [link.split('t=')[1]])).body.result.ok, true);
   c = (await call('apiGetCampaign', [id], boss)).body.result;
-  assert.deepStrictEqual(c.pages.map((p) => p.username).sort(), ['bb', 'cc']);
-  const b2 = c.pages.find((p) => p.username === 'bb');
-  assert.strictEqual(b2.status, 'paused'); assert.strictEqual(b2.target_override, '4');
-  const s = (await call('apiHandlerSubmit', [c.pages.find((p) => p.username === 'cc').link.split('t=')[1], 'https://www.instagram.com/p/QWERTY123/'])).body.result;
-  assert.ok(s.submit.ok, s.submit.error);
-  assert.strictEqual(fake.sheets.posts.length, 2);
-  // A second cold start sees everything and doesn't redo setup.
-  const store2 = new SheetsStore({ spreadsheetId: 'abc', getToken: async () => 'tok', fetchImpl: fake.fetch });
-  const snap = await store2.load();
-  assert.strictEqual(snap.pages.length, 2); assert.strictEqual(snap.posts[0].post_url, 'https://www.instagram.com/p/QWERTY123/');
+  assert.deepStrictEqual(c.pages.map((p) => p.username).sort(), ['one', 'two']);
+  const p2 = c.pages.find((p) => p.username === 'two');
+  assert.strictEqual(p2.status, 'paused'); assert.strictEqual(p2.target_override, '4');
+  assert.strictEqual(c.summary.totalPosts, 1);
+  // visibility
+  const riya = {}; await call('login', [{ email: 'riya@wldd.in', password: 'newpassword1' }], riya);
+  assert.strictEqual((await call('apiListCampaigns', [], riya)).body.result.length, 0);
+  assert.strictEqual((await call('apiGetCampaign', [id], riya)).status, 400);
+  // CSV
+  const csv = (await call('apiExportCsv', [id, 'posts'], boss)).body.result;
+  assert.match(csv.csv, /ABCDE12345/);
+  // cascade delete
+  await call('apiDeleteCampaign', [id], boss);
+  assert.strictEqual((await call('apiListCampaigns', [], boss)).body.result.length, 0);
+  const snap = await handler.getStore().load();
+  assert.strictEqual(snap.pages.length + snap.posts.length, 0);
 });
-test('dates typed into the Sheet by hand (serial numbers) are understood', () => {
-  assert.strictEqual(fromSerial(46357, false), '2026-12-01');
-  assert.strictEqual(fromSerial(46357.5, true), '2026-12-01 12:00:00');
+
+test('admin team management', async () => {
+  const boss = {}; await call('login', [{ email: 'boss@wldd.in', password: 'longenough' }], boss);
+  const temp = (await call('apiAccountResetPassword', ['riya@wldd.in'], boss)).body.result;
+  assert.match(temp, /^\w{4}-\w{4}-\w{4}$/);
+  assert.strictEqual((await call('login', [{ email: 'riya@wldd.in', password: temp }])).status, 200);
+  await call('apiAccountSetAdmin', ['riya@wldd.in', true], boss);
+  const riya = {}; await call('login', [{ email: 'riya@wldd.in', password: temp }], riya);
+  assert.strictEqual((await call('apiBootstrap', [], riya)).body.result.isAdmin, true);
+  assert.strictEqual((await call('apiAccountRemoveUser', ['boss@wldd.in'], boss)).status, 400, 'cannot remove self');
+  const oldCode = (await call('apiAccountAdminData', [], boss)).body.result.teamCode;
+  await call('apiAccountRegenerateCode', [], boss);
+  assert.notStrictEqual((await call('apiAccountAdminData', [], boss)).body.result.teamCode, oldCode);
+  assert.strictEqual((await call('apiAccountSaveSettings', [{ whatsapp_webhook_url: 'http://x' }], boss)).status, 400);
+  await call('apiAccountRemoveUser', ['riya@wldd.in'], boss);
+  assert.strictEqual((await call('apiListCampaigns', [], riya)).status, 401, 'removed user is signed out');
 });
-test('sheet id can be a full URL', () => {
-  assert.strictEqual(handler.extractId('https://docs.google.com/spreadsheets/d/1AbC_d-9/edit#gid=0'), '1AbC_d-9');
-});
-test('cron needs the secret', async () => {
-  process.env.CRON_SECRET = 'cs';
-  handler.setStore(new MemoryStore());
+
+test('daily summary via cron (secret required)', async () => {
+  const boss = {}; await call('login', [{ email: 'boss@wldd.in', password: 'longenough' }], boss);
+  await call('apiSaveCampaign', [{ name: 'Cron show', platform: 'Zee5', target_per_day: 3, start: today, end: today, owner: 'boss@wldd.in' }], boss);
   const go = (h) => new Promise((resolve) => handler.cron({ headers: h }, { end(b) { resolve({ status: this.statusCode, b }); } }));
   assert.strictEqual((await go({})).status, 401);
-  assert.strictEqual((await go({ authorization: 'Bearer cs' })).status, 200);
+  const r = await go({ authorization: 'Bearer cs' });
+  assert.strictEqual(r.status, 200); assert.strictEqual(JSON.parse(r.b).sent, 1);
+});
+
+test('schema setup is idempotent (cold starts)', async () => {
+  const s = handler.getStore();
+  s.ready = null; await s.ensureSetup(); await s.ensureSetup();
+  const cfg = (await s.load()).config.map((r) => r.key);
+  assert.ok(cfg.includes('platforms') && cfg.includes('team_code'));
 });
 
 (async () => {
+  const quiet = console.log; console.log = (...a) => { if (!/mail skipped/.test(a[0])) quiet(...a); };
   for (const [name, fn] of tests) {
-    try { await fn(); passed++; console.log('  ✓ ' + name); }
+    try { await fn(); passed++; quiet('  ✓ ' + name); }
     catch (e) { console.error('  ✗ ' + name + '\n    ' + String(e.stack).split('\n').slice(0, 5).join('\n    ')); process.exitCode = 1; }
   }
-  console.log(`\nVercel layer: ${passed}/${tests.length} passed`);
+  quiet(`\nWeb layer (Postgres): ${passed}/${tests.length} passed`);
+  process.exit(process.exitCode || 0);
 })();

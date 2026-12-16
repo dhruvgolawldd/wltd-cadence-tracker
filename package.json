@@ -1,15 +1,19 @@
 {
   "name": "wltd-cadence-tracker",
   "private": true,
-  "description": "Posting-cadence tracker for surrogate Instagram pages. Deploys to Vercel with Google Sheets storage.",
-  "engines": { "node": ">=18" },
+  "description": "Posting-cadence tracker for surrogate Instagram pages. Vercel + Postgres.",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "node scripts/build.js",
     "test": "node dev/test.js && node dev/vercel-test.js",
-    "dev": "node scripts/build.js && node dev/vercel-dev.js",
-    "preview:appsscript": "node dev/server.js"
+    "dev": "node scripts/build.js && node dev/vercel-dev.js"
   },
   "dependencies": {
-    "google-auth-library": "^9.15.1"
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3"
   }
 }

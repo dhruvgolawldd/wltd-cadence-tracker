@@ -187,9 +187,6 @@ function renderList() {
     (S.boot.isAdmin ? 'Admin view · all campaigns' : 'Your campaigns') + ' · Today ' + fmtDate(S.boot.today) + ' IST</div></div>' +
     '<div class="actions"><button class="btn primary" id="newC">＋ New campaign</button></div></div>';
 
-  if (!S.boot.handlerUrlSet && S.boot.isAdmin) {
-    html += '<div class="note">⚠︎ <b>handler_url</b> is not set in the <i>config</i> tab, so handler links point at this deployment. Handlers outside your domain will not be able to open them. See README → Deploy.</div>';
-  }
 
   html += '<div class="kpis">' +
     kpi('Active campaigns', active.length, '', k.met + ' meeting cadence') +
@@ -542,22 +539,77 @@ var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = s
 
 // --------------------------------------------------------------- admin --
 function settingsModal() {
-  modal('<h2>Admin settings</h2>' +
-    '<p class="muted" style="margin-top:0">Settings live in the <b>config</b> tab of the Google Sheet: admins, allowed domain, handler URL, platforms, username check, summary hour, CC and WhatsApp webhook.</p>' +
-    (S.boot.sheetUrl ? '<p><a href="' + esc(S.boot.sheetUrl) + '" target="_blank" rel="noopener">Open the Google Sheet ↗</a></p>' : '') +
-    '<h3 style="font-size:14px;margin:18px 0 6px">Daily summary</h3><p class="muted small" style="margin-top:0">Emails each campaign owner the pages that are behind (and posts to the WhatsApp webhook if set).</p>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="trg">Install / reset daily trigger</button><button class="btn" id="snd">Send summary now</button></div>' +
-    '<div class="foot"><button class="btn" data-close>Close</button></div>',
+  var o = modal('<h2>Team & settings</h2><div id="sx"><div class="empty"><span class="spinner"></span></div></div><div class="foot"><button class="btn" data-close>Close</button></div>');
+  function load() {
+    api('apiAccountAdminData').then(function (d) {
+      var box = $('#sx', o); if (!box) return;
+      var c = d.config;
+      box.innerHTML =
+        '<h3 class="sh">Invite managers</h3><p class="muted small" style="margin-top:0">Colleagues sign up on this site with this team code' + (d.domain ? ' and an <b>@' + esc(d.domain) + '</b> email' : '') + '.</p>' +
+        '<div style="display:flex;gap:8px"><input class="input" readonly id="tc" value="' + esc(d.teamCode) + '" style="font-family:monospace;letter-spacing:.08em"><button class="btn" id="tcCopy">Copy</button><button class="btn" id="tcNew" title="Old code stops working">New code</button></div>' +
+        '<h3 class="sh">Team members</h3><div class="card" style="box-shadow:none"><table class="t"><tbody>' + d.users.map(function (u) {
+          return '<tr data-e="' + esc(u.email) + '"><td><div class="cname">' + esc(u.name || u.email) + (u.is_admin ? ' <span class="badge info">Admin</span>' : '') + (u.email === S.boot.user ? ' <span class="badge neutral">You</span>' : '') + '</div><div class="small muted">' + esc(u.email) + '</div></td>' +
+            '<td class="r">' + (u.email === S.boot.user ? '' : '<button class="btn sm icon ghost" data-u="menu">⋯</button>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<h3 class="sh">Settings</h3>' +
+        '<label class="field"><span>Allowed email domain for sign-up (optional)</span><input class="input" id="sd" placeholder="e.g. wldd.in" value="' + esc(d.domain) + '"></label>' +
+        '<label class="field"><span>Platforms (comma separated)</span><input class="input" id="sp" value="' + esc(c.platforms) + '"></label>' +
+        '<label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sv"' + (String(c.verify_username).toLowerCase() !== 'off' ? ' checked' : '') + '> <span style="margin:0;font-size:14px;color:var(--text);font-weight:400">Reject post links that name a different account than the page</span></label>' +
+        '<label class="field"><span>Daily summary: also email (optional)</span><input class="input" id="sc" placeholder="ops@wldd.in" value="' + esc(c.summary_cc) + '"></label>' +
+        '<label class="field"><span>Daily summary: WhatsApp / webhook URL (optional)</span><input class="input" id="sw" placeholder="https://hook.make.com/…" value="' + esc(c.whatsapp_webhook_url) + '"></label>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="ssave">Save settings</button><button class="btn" id="snd">Send daily summary now</button></div>' +
+        (d.emailEnabled ? '' : '<p class="small muted">Emails are off until RESEND_API_KEY is set on Vercel (see README). The webhook works without it.</p>');
+      $('#tcCopy', o).onclick = function () { copyText(d.teamCode); };
+      $('#tcNew', o).onclick = function () { api('apiAccountRegenerateCode').then(function () { toast('New team code'); load(); }).catch(fail); };
+      $('#ssave', o).onclick = function () {
+        api('apiAccountSaveSettings', { allowed_domain: $('#sd', o).value, platforms: $('#sp', o).value, verify_username: $('#sv', o).checked ? 'on' : 'off', summary_cc: $('#sc', o).value, whatsapp_webhook_url: $('#sw', o).value })
+          .then(function (b) { toast('Saved'); if (b && b.platforms) S.boot.platforms = b.platforms; }).catch(fail);
+      };
+      $('#snd', o).onclick = function () { api('apiSendSummaryNow').then(function (n) { toast('Summary sent for ' + plural(n, 'owner')); }).catch(fail); };
+      box.querySelector('tbody').onclick = function (e) {
+        var b = e.target.closest('[data-u]'); if (!b) return;
+        var em = b.closest('tr').dataset.e, u = d.users.filter(function (x) { return x.email === em; })[0];
+        openMenu(b, [
+          { label: u.is_admin ? 'Remove admin' : 'Make admin', run: function () { api('apiAccountSetAdmin', em, !u.is_admin).then(load).catch(fail); } },
+          { label: 'Reset password', run: function () {
+            api('apiAccountResetPassword', em).then(function (pw) {
+              toast('Password reset');
+              var box2 = $('#sx', o);
+              var n = document.createElement('div'); n.className = 'note';
+              n.innerHTML = 'New password for <b>' + esc(em) + '</b>: <code>' + esc(pw) + '</code> — send it to them; they can change it after signing in.';
+              box2.insertBefore(n, box2.firstChild);
+            }).catch(fail);
+          } },
+          { label: 'Remove from team', danger: true, run: function () {
+            confirmBox('Remove ' + em + '?', 'They can no longer sign in. Their campaigns stay; an admin can reassign them.', 'Remove', true).then(function (ok) {
+              if (ok) api('apiAccountRemoveUser', em).then(function () { settingsModal(); }).catch(fail);
+            });
+          } }
+        ]);
+      };
+    }).catch(fail);
+  }
+  load();
+}
+
+function accountModal() {
+  modal('<h2>Your account</h2><div class="muted" style="margin:-8px 0 16px">' + esc(S.boot.name ? S.boot.name + ' · ' : '') + esc(S.boot.user) + '</div><div id="ferr" class="err hidden"></div>' +
+    '<label class="field"><span>Current password</span><input class="input" type="password" id="p0" autocomplete="current-password"></label>' +
+    '<label class="field"><span>New password (8+ characters)</span><input class="input" type="password" id="p1" autocomplete="new-password"></label>' +
+    '<div class="foot"><button class="btn" data-close>Close</button><button class="btn primary" id="pc">Change password</button></div>',
     function (o) {
-      $('#trg', o).onclick = function () { api('apiInstallTrigger').then(function (h) { toast('Daily summary scheduled at ' + h + ':00 IST'); }).catch(fail); };
-      $('#snd', o).onclick = function () { api('apiSendSummaryNow').then(function (n) { toast('Sent to ' + plural(n, 'owner')); }).catch(fail); };
+      $('#pc', o).onclick = function () {
+        api('apiAccountChangePassword', $('#p0', o).value, $('#p1', o).value).then(function () { closeModal(); toast('Password changed'); })
+          .catch(function (e) { var er = $('#ferr', o); er.textContent = e.message; er.classList.remove('hidden'); });
+      };
     });
 }
 
 // ---------------------------------------------------------------- boot --
 api('apiBootstrap').then(function (b) {
   S.boot = b;
-  $('#who').textContent = b.user + (b.isAdmin ? ' · admin' : '');
+  $('#who').textContent = (b.name || b.user) + (b.isAdmin ? ' · admin' : '');
+  $('#who').onclick = accountModal; $('#who').title = 'Account';
   if (b.isAdmin) { $('#settingsBtn').classList.remove('hidden'); $('#settingsBtn').onclick = settingsModal; }
   try { google.script.url.getLocation(function (l) { if (l.hash && /^c\//.test(l.hash)) S.route = '#/' + l.hash; route(); }); }
   catch (e) { route(); }

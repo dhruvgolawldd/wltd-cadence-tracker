@@ -8,7 +8,7 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 
-const SRC = path.join(__dirname, '..', 'apps-script');
+const SRC = path.join(__dirname, '..', 'core');
 
 class Range {
   constructor(sheet, row, col, nr, nc) { Object.assign(this, { sheet, row, col, nr, nc }); }

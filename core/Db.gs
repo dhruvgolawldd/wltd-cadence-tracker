@@ -1,7 +1,6 @@
 /**
- * Db.gs — Google Sheets storage. One tab per table, header in row 1.
- * Every cell is stored as plain text so dates and usernames are never
- * auto-converted by Sheets; you can read and filter the raw tabs freely.
+ * Db.gs — table schema and config defaults. On Vercel, lib/runtime.js replaces
+ * the storage functions below with a database snapshot (Postgres).
  */
 
 var SCHEMA = {
@@ -13,11 +12,9 @@ var SCHEMA = {
 
 var CONFIG_DEFAULTS = [
   ['admins', '', 'Comma-separated emails who see every campaign. Empty = the script owner only.'],
-  ['allowed_domain', '', 'Only manager emails on this domain may sign in (e.g. wltd.in). Empty = anyone the deployment lets in.'],
-  ['handler_url', '', 'The /exec URL of the PUBLIC (Anyone) deployment. Handler links are built from it.'],
+  ['allowed_domain', '', 'Only manager emails on this domain may sign up (e.g. wldd.in). Empty = any email with the team code.'],
   ['platforms', 'Hotstar,Netflix,Prime Video,Zee5,SonyLIV,JioCinema,Aha,MX Player,Other', 'Options in the platform dropdown.'],
   ['verify_username', 'on', 'on = reject a post link that names a different account than the page. off = skip.'],
-  ['summary_hour', '21', 'Hour (0-23, IST) for the daily behind-pages email.'],
   ['summary_cc', '', 'Extra emails copied on every daily summary.'],
   ['whatsapp_webhook_url', '', 'Optional: POST the daily summary as JSON to this URL (Make, Zapier, Twilio Function, etc.).']
 ];
