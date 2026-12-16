@@ -195,6 +195,11 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .sh { font-size: 14px; margin: 20px 0 8px; }
   .sh:first-child { margin-top: 0; }
+  .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 65vh; overflow: auto; padding: 2px; }
+  .rcard { padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
+  .rh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .ra { display: flex; gap: 8px; }
+  .ra .btn { flex: 1; justify-content: center; }
   .err { background: var(--bad-bg); color: var(--bad); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; white-space: pre-line; }
   .note { background: var(--warn-bg); color: var(--warn); padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 13px; }
   .postlist { max-height: 50vh; overflow: auto; margin: 0 -20px; }
@@ -622,6 +627,9 @@ function renderCampaign(c) {
     kpi('Today', s.state === 'active' ? s.todayPosts : '—', s.state === 'active' ? ' / ' + s.todayTarget : '', s.state === 'active' ? (s.todayTarget - s.todayPosts > 0 ? (s.todayTarget - s.todayPosts) + ' still to post today' : 'Today’s target reached') : 'Campaign not running today') +
     '</div>';
 
+  if (s.toReview) {
+    html += '<div class="note" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>' + plural(s.toReview, 'post') + ' to review.</b> Check each post is really from its page; rejected posts stop counting.</span><button class="btn sm" id="revBtn">Review posts</button></div>';
+  }
   html += '<div class="section-h"><h2>Pages</h2><span class="muted small">' + plural(c.pages.length, 'page') + ' · behind first · links are unique per page</span></div>';
   html += '<div class="card" id="plist">' + pagesTable(c) + '</div>';
 
@@ -632,6 +640,7 @@ function renderCampaign(c) {
   $('#view').innerHTML = html;
   $('#back').onclick = function () { go('#/'); };
   $('#addP').onclick = function () { addPagesForm(c); };
+  if ($('#revBtn')) $('#revBtn').onclick = function () { reviewModal(c); };
   $('#exp').onclick = function (e) {
     openMenu(e.currentTarget, [
       { label: 'Campaign report (per page)', run: function () { exportCsv(c.id, 'summary'); } },
@@ -672,7 +681,8 @@ function pagesTable(c) {
         (p.start && p.start > c.start ? ' <span class="badge neutral" title="Counting posts from this date">from ' + fmtShort(p.start) + '</span>' : '') + '</td>' +
         '<td data-l="Today" class="num">' + (st.state === 'active' ? '<b>' + st.todayCount + '</b> / ' + st.todayTarget : '—') + '</td>' +
         '<td data-l="Total" class="num">' + st.total + ' / ' + st.expected + '<div class="bar"><i style="width:' + pct(st.total, st.expected) + '%"></i></div></td>' +
-        '<td>' + pageBadge(st) + (st.missed && !st.paused && st.state === 'active' ? '<div class="small muted">' + st.missed + ' from earlier days</div>' : '') + '</td>' +
+        '<td>' + pageBadge(st) + (st.missed && !st.paused && st.state === 'active' ? '<div class="small muted">' + st.missed + ' from earlier days</div>' : '') +
+        (st.toReview ? '<div class="small" style="color:var(--warn)">' + st.toReview + ' to review</div>' : '') + '</td>' +
         '<td data-l="Last post" class="small" title="' + esc(st.lastPostAt) + '">' + ago(st.lastPostAt) + '</td>' +
         '<td><div class="linkcell"><button class="btn sm" data-a="copy">⧉ Copy link</button><code class="hide-sm">' + esc(p.link.replace(/^https?:\/\//, '')) + '</code></div></td>' +
         '<td class="act r"><button class="btn sm icon ghost" data-a="menu" title="Page actions">⋯</button></td></tr>';
@@ -754,23 +764,40 @@ function targetForm(c, p) {
     });
 }
 
+function reviewBadge(r) {
+  return r === 'ok' ? '<span class="badge good">✓ Approved</span>' : (r === 'rejected' ? '<span class="badge bad">✕ Rejected</span>' : '<span class="badge warn">To review</span>');
+}
+
 function postsModal(p) {
   var o = modal('<h2>Posts by @' + esc(p.username) + '</h2><div id="ferr" class="err hidden"></div>' +
     '<div style="display:flex;gap:8px;margin-bottom:12px"><input class="input" id="mu" placeholder="Add a post link manually"><input class="input" type="date" id="md" style="width:150px" value="' + esc(S.current.today) + '"><button class="btn" id="madd">Add</button></div>' +
     '<div class="postlist" id="plx"><div class="empty"><span class="spinner"></span></div></div><div class="foot"><button class="btn" data-close>Close</button></div>');
+  o.querySelector('.modal').style.maxWidth = '640px';
   function load() {
     api('apiPagePosts', p.id).then(function (r) {
       var box = $('#plx', o); if (!box) return;
       box.innerHTML = r.posts.length ? '<table class="t"><tbody>' + r.posts.map(function (x) {
-        return '<tr data-id="' + esc(x.id) + '"><td><a href="' + esc(x.post_url) + '" target="_blank" rel="noopener">' + esc(x.post_url.replace('https://www.instagram.com', '')) + '</a><div class="small muted">' + esc(x.submitted_at) + ' IST</div></td>' +
-          '<td class="r"><button class="btn sm ghost danger" data-del>Delete</button></td></tr>';
+        return '<tr data-id="' + esc(x.id) + '" data-url="' + esc(x.post_url) + '"><td><a href="' + esc(x.post_url) + '" target="_blank" rel="noopener">' + esc(x.post_url.replace('https://www.instagram.com', '')) + '</a> ' + reviewBadge(x.review) +
+          '<div class="small muted">' + esc(x.submitted_at) + ' IST</div><div class="pv"></div></td>' +
+          '<td class="r" style="white-space:nowrap"><button class="btn sm ghost" data-a="pv">Preview</button>' +
+          (x.review !== 'ok' ? '<button class="btn sm ghost" data-a="ok">Approve</button>' : '') +
+          (x.review !== 'rejected' ? '<button class="btn sm ghost danger" data-a="rejected">Reject</button>' : '<button class="btn sm ghost" data-a="undo">Undo</button>') +
+          '<button class="btn sm ghost danger" data-a="del" title="Delete">🗑</button></td></tr>';
       }).join('') + '</tbody></table>' : '<div class="empty">No posts yet.</div>';
     }).catch(fail);
   }
   $('#plx', o).onclick = function (e) {
-    var b = e.target.closest('[data-del]'); if (!b) return;
+    var b = e.target.closest('[data-a]'); if (!b) return;
+    var tr = b.closest('tr'), id = tr.dataset.id, a = b.dataset.a;
+    if (a === 'pv') {
+      var pv = tr.querySelector('.pv');
+      if (pv.innerHTML) { pv.innerHTML = ''; b.textContent = 'Preview'; return; }
+      pv.innerHTML = '<div style="max-width:360px;margin-top:8px">' + igBlock(tr.dataset.url) + '</div>'; b.textContent = 'Hide';
+      igProcess(); return;
+    }
     b.disabled = true;
-    api('apiDeletePost', b.closest('tr').dataset.id).then(function () { load(); refresh(); }).catch(fail);
+    var call = a === 'del' ? api('apiDeletePost', id) : api('apiReviewPost', id, a === 'undo' ? '' : a);
+    call.then(function () { load(); refresh(); }).catch(fail);
   };
   $('#madd', o).onclick = function () {
     api('apiAddPostManual', p.id, $('#mu', o).value, $('#md', o).value).then(function (r) {
@@ -779,6 +806,56 @@ function postsModal(p) {
       er.classList.add('hidden'); $('#mu', o).value = ''; load(); refresh();
     }).catch(fail);
   };
+  load();
+}
+
+/* Instagram's official embed: shows the post with its account name, in the manager's browser. */
+function igBlock(url) {
+  return '<blockquote class="instagram-media" data-instgrm-permalink="' + esc(url) + '" data-instgrm-version="14" style="background:#fff;border:1px solid var(--border);border-radius:10px;margin:0;max-width:100%;min-width:0;width:100%;padding:0">' +
+    '<a href="' + esc(url) + '" target="_blank" rel="noopener" style="display:block;padding:16px;text-align:center">Loading post… (open on Instagram)</a></blockquote>';
+}
+var igScript = null;
+function igProcess() {
+  if (window.instgrm && window.instgrm.Embeds) { window.instgrm.Embeds.process(); return; }
+  if (igScript) return;
+  igScript = document.createElement('script');
+  igScript.async = true; igScript.src = 'https://www.instagram.com/embed.js';
+  igScript.onload = function () { if (window.instgrm) window.instgrm.Embeds.process(); };
+  document.body.appendChild(igScript);
+}
+
+function reviewModal(c) {
+  var o = modal('<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><h2 style="margin:0;flex:1">Review posts</h2><button class="btn sm" id="apAll">Approve all</button></div>' +
+    '<p class="muted small" style="margin:0 0 14px">Each post shows its Instagram account. <b>Approve</b> if it matches the page; <b>Reject</b> if it is from another account (it stops counting and the handler sees it was rejected).</p>' +
+    '<div id="rq"><div class="empty"><span class="spinner"></span></div></div><div class="foot"><button class="btn" data-close>Done</button></div>');
+  o.querySelector('.modal').style.maxWidth = '1000px';
+  var changed = false;
+  function load() {
+    api('apiReviewQueue', c.id).then(function (r) {
+      var box = $('#rq', o); if (!box) return;
+      if (!r.posts.length) { box.innerHTML = '<div class="empty">All caught up — nothing to review.</div>'; return; }
+      var shown = r.posts.slice(0, 24);
+      box.innerHTML = '<div class="rgrid">' + shown.map(function (x) {
+        return '<div class="card rcard" data-id="' + esc(x.id) + '"><div class="rh"><b>Page @' + esc(x.username) + '</b><span class="small muted">' + esc(x.submitted_at.slice(0, 16)) + '</span></div>' +
+          igBlock(x.post_url) +
+          '<div class="ra"><button class="btn sm primary" data-d="ok">✓ Approve</button><button class="btn sm danger" data-d="rejected">✕ Reject</button></div></div>';
+      }).join('') + '</div>' + (r.posts.length > shown.length ? '<p class="muted small">Showing ' + shown.length + ' of ' + r.posts.length + '. Review these to see more.</p>' : '');
+      igProcess();
+    }).catch(fail);
+  }
+  $('#rq', o).onclick = function (e) {
+    var b = e.target.closest('[data-d]'); if (!b) return;
+    var card = b.closest('.rcard'); b.disabled = true;
+    api('apiReviewPost', card.dataset.id, b.dataset.d).then(function () {
+      changed = true; card.style.opacity = .35; card.querySelector('.ra').innerHTML = b.dataset.d === 'ok' ? '<span class="badge good">✓ Approved</span>' : '<span class="badge bad">✕ Rejected</span>';
+    }).catch(fail);
+  };
+  $('#apAll', o).onclick = function () {
+    confirmBox('Approve all?', 'Every post waiting for review in this campaign will be approved.', 'Approve all').then(function (ok) {
+      if (ok) api('apiApproveAll', c.id).then(function (n) { toast('Approved ' + plural(n, 'post')); refresh(); }).catch(fail);
+    });
+  };
+  o.addEventListener('click', function (e) { if (changed && (e.target === o || e.target.closest('[data-close]'))) refresh(); });
   load();
 }
 
@@ -868,6 +945,7 @@ function settingsModal() {
         '<label class="field"><span>Allowed email domain for sign-up (optional)</span><input class="input" id="sd" placeholder="e.g. wldd.in" value="' + esc(d.domain) + '"></label>' +
         '<label class="field"><span>Platforms (comma separated)</span><input class="input" id="sp" value="' + esc(c.platforms) + '"></label>' +
         '<label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sv"' + (String(c.verify_username).toLowerCase() !== 'off' ? ' checked' : '') + '> <span style="margin:0;font-size:14px;color:var(--text);font-weight:400">Reject post links that name a different account than the page</span></label>' +
+        '<label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sa"' + (String(c.count_only_approved).toLowerCase() === 'on' ? ' checked' : '') + '> <span style="margin:0;font-size:14px;color:var(--text);font-weight:400">Count a post only after a manager approves it</span></label>' +
         '<label class="field"><span>Daily summary: also email (optional)</span><input class="input" id="sc" placeholder="ops@wldd.in" value="' + esc(c.summary_cc) + '"></label>' +
         '<label class="field"><span>Daily summary: WhatsApp / webhook URL (optional)</span><input class="input" id="sw" placeholder="https://hook.make.com/…" value="' + esc(c.whatsapp_webhook_url) + '"></label>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="ssave">Save settings</button><button class="btn" id="snd">Send daily summary now</button></div>' +
@@ -875,7 +953,7 @@ function settingsModal() {
       $('#tcCopy', o).onclick = function () { copyText(d.teamCode); };
       $('#tcNew', o).onclick = function () { api('apiAccountRegenerateCode').then(function () { toast('New team code'); load(); }).catch(fail); };
       $('#ssave', o).onclick = function () {
-        api('apiAccountSaveSettings', { allowed_domain: $('#sd', o).value, platforms: $('#sp', o).value, verify_username: $('#sv', o).checked ? 'on' : 'off', summary_cc: $('#sc', o).value, whatsapp_webhook_url: $('#sw', o).value })
+        api('apiAccountSaveSettings', { allowed_domain: $('#sd', o).value, platforms: $('#sp', o).value, verify_username: $('#sv', o).checked ? 'on' : 'off', count_only_approved: $('#sa', o).checked ? 'on' : 'off', summary_cc: $('#sc', o).value, whatsapp_webhook_url: $('#sw', o).value })
           .then(function (b) { toast('Saved'); if (b && b.platforms) S.boot.platforms = b.platforms; }).catch(fail);
       };
       $('#snd', o).onclick = function () { api('apiSendSummaryNow').then(function (n) { toast('Summary sent for ' + plural(n, 'owner')); }).catch(fail); };

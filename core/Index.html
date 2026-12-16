@@ -83,6 +83,11 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .sh { font-size: 14px; margin: 20px 0 8px; }
   .sh:first-child { margin-top: 0; }
+  .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 65vh; overflow: auto; padding: 2px; }
+  .rcard { padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
+  .rh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .ra { display: flex; gap: 8px; }
+  .ra .btn { flex: 1; justify-content: center; }
   .err { background: var(--bad-bg); color: var(--bad); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; white-space: pre-line; }
   .note { background: var(--warn-bg); color: var(--warn); padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 13px; }
   .postlist { max-height: 50vh; overflow: auto; margin: 0 -20px; }

@@ -6,7 +6,7 @@
 var SCHEMA = {
   campaigns: ['id', 'name', 'platform', 'target_per_day', 'start', 'end', 'owner', 'created_at'],
   pages: ['id', 'campaign_id', 'username', 'profile_url', 'target_override', 'token', 'status', 'created_at', 'start'],
-  posts: ['id', 'page_id', 'post_url', 'submitted_at', 'date'],
+  posts: ['id', 'page_id', 'post_url', 'submitted_at', 'date', 'review'],
   config: ['key', 'value', 'notes']
 };
 
@@ -15,6 +15,7 @@ var CONFIG_DEFAULTS = [
   ['allowed_domain', '', 'Only manager emails on this domain may sign up (e.g. wldd.in). Empty = any email with the team code.'],
   ['platforms', 'Hotstar,Netflix,Prime Video,Zee5,SonyLIV,JioCinema,Aha,MX Player,Other', 'Options in the platform dropdown.'],
   ['verify_username', 'on', 'on = reject a post link that names a different account than the page. off = skip.'],
+  ['count_only_approved', 'off', 'on = a post counts only after a manager approves it in the review queue. off = it counts unless rejected.'],
   ['summary_cc', '', 'Extra emails copied on every daily summary.'],
   ['whatsapp_webhook_url', '', 'Optional: POST the daily summary as JSON to this URL (Make, Zapier, Twilio Function, etc.).']
 ];

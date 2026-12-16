@@ -138,6 +138,7 @@ function render(s) {
   var t = 'Total ' + st.total + ' / ' + st.expected + ' expected';
   if (st.missed > 0 && st.state === 'active') t += ' · ' + st.missed + ' missed on earlier days';
   t += ' · Target ' + st.target + '/day';
+  if (st.rejected) t += ' · ' + st.rejected + ' rejected (post only from @' + s.username + ')';
   $('totals').textContent = t;
 
   var closed = st.state !== 'active' || st.paused;
@@ -145,7 +146,8 @@ function render(s) {
 
   $('recent').innerHTML = s.recent.length ? s.recent.map(function (r) {
     var short = r.url.replace(/^https:\/\/www\.instagram\.com/, '');
-    return '<li><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(short) + '</a><span class="t">' + esc(fmtTime(r.at, s.today)) + '</span></li>';
+    var tag = r.review === 'rejected' ? ' <span class="badge bad" title="Your manager says this post is not from this page. It does not count.">Rejected</span>' : '';
+    return '<li><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(short) + '</a>' + tag + '</span><span class="t">' + esc(fmtTime(r.at, s.today)) + '</span></li>';
   }).join('') : '<li class="muted">No posts yet.</li>';
 }
 
