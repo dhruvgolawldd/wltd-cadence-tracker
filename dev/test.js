@@ -240,14 +240,21 @@ test('review: wrong-page posts can be rejected and stop counting', () => {
   assert.strictEqual(q.posts.length, 1, 'username match auto-approved');
   assert.strictEqual(C.apiGetCampaign(id).summary.toReview, 1);
   assert.strictEqual(C.apiGetCampaign(id).pages[0].stats.total, 2);
-  C.apiReviewPost(q.posts[0].id, 'rejected');
+  C.apiReviewPost(q.posts[0].id, 'rejected', '  Posted from   @other.page  ');
   assert.strictEqual(C.apiGetCampaign(id).pages[0].stats.total, 1, 'rejected stops counting');
+  const pid = C.apiGetCampaign(id).pages[0].id;
+  assert.strictEqual(C.apiPagePosts(pid).posts.find((x) => x.review === 'rejected').note, 'Posted from @other.page');
   assert.strictEqual(C.apiReviewQueue(id).posts.length, 0);
   b.state.user = '';
   const h = C.apiHandlerGet(t);
   assert.strictEqual(h.stats.rejected, 1);
-  assert.ok(h.recent.some((x) => x.review === 'rejected'));
+  assert.ok(h.recent.some((x) => x.review === 'rejected' && x.note === 'Posted from @other.page'));
   b.state.user = 'owner@wltd.in';
+  C.apiReviewPost(q.posts[0].id, 'ok', 'ignored');
+  assert.strictEqual(C.apiGetCampaign(id).pages[0].stats.total, 2, 'rejected post approved again counts');
+  assert.strictEqual(C.apiPagePosts(pid).posts.every((x) => !x.note), true, 'reason cleared on approve');
+  C.apiReviewPost(C.apiPagePosts(pid).posts[0].id, 'rejected', 'wrong');
+  assert.strictEqual(C.apiGetCampaign(id).pages[0].stats.total, 1, 'approved post can be rejected');
   assert.throws(() => C.apiReviewPost(q.posts[0].id, 'bogus'));
 });
 test('count_only_approved counts only approved posts', () => {

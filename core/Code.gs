@@ -327,7 +327,7 @@ function apiPagePosts(pageId) {
   var p = pageForManager_(u, pageId);
   var posts = db_all_('posts').filter(function (x) { return x.page_id === pageId; })
     .sort(function (a, b) { return a.submitted_at < b.submitted_at ? 1 : -1; })
-    .map(function (x) { return { id: x.id, post_url: x.post_url, submitted_at: x.submitted_at, date: x.date, review: x.review || '' }; });
+    .map(function (x) { return { id: x.id, post_url: x.post_url, submitted_at: x.submitted_at, date: x.date, review: x.review || '', note: x.review_note || '' }; });
   return { username: p.username, posts: posts };
 }
 
@@ -344,13 +344,14 @@ function apiReviewQueue(campaignId) {
 }
 
 /** decision: 'ok' (it is this page's post), 'rejected' (wrong page / not valid), '' (undo). */
-function apiReviewPost(postId, decision) {
+function apiReviewPost(postId, decision, note) {
   var u = auth_manager_();
   if (['ok', 'rejected', ''].indexOf(decision) < 0) throw new Error('Bad decision.');
   var post = db_find_('posts', postId);
   if (!post) throw new Error('Post not found.');
   pageForManager_(u, post.page_id);
-  return withLock_(function () { db_update_('posts', postId, { review: decision }); return true; });
+  note = decision === 'rejected' ? String(note || '').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  return withLock_(function () { db_update_('posts', postId, { review: decision, review_note: note }); return true; });
 }
 
 /** Approve every unreviewed post of a campaign at once. */
@@ -400,11 +401,11 @@ function apiExportCsv(campaignId, kind) {
   var b = buildCampaign_(c, db_all_('pages'), pbp, today);
   var rows, safe = c.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (kind === 'posts') {
-    rows = [['campaign', 'platform', 'username', 'post_url', 'date', 'submitted_at_ist', 'review']];
+    rows = [['campaign', 'platform', 'username', 'post_url', 'date', 'submitted_at_ist', 'review', 'rejection_reason']];
     var all = db_all_('posts');
     b.list.forEach(function (ps) {
       all.filter(function (p) { return p.page_id === ps.page.id; }).sort(function (x, y) { return x.submitted_at < y.submitted_at ? -1 : 1; }).forEach(function (p) {
-        rows.push([c.name, c.platform, ps.page.username, p.post_url, p.date, p.submitted_at, p.review === 'ok' ? 'approved' : (p.review === 'rejected' ? 'rejected' : 'not reviewed')]);
+        rows.push([c.name, c.platform, ps.page.username, p.post_url, p.date, p.submitted_at, p.review === 'ok' ? 'approved' : (p.review === 'rejected' ? 'rejected' : 'not reviewed'), p.review === 'rejected' ? (p.review_note || '') : '']);
       });
     });
     return { filename: safe + '-posts-' + today + '.csv', csv: toCsv_(rows) };
@@ -442,7 +443,7 @@ function handlerState_(page) {
   var stats = cad_computePage(page, c, countable_(posts), today);
   stats.rejected = posts.filter(function (p) { return p.review === 'rejected'; }).length;
   var recent = posts.slice().sort(function (a, b) { return a.submitted_at < b.submitted_at ? 1 : -1; })
-    .slice(0, 10).map(function (p) { return { url: p.post_url, at: p.submitted_at, date: p.date, review: p.review || '' }; });
+    .slice(0, 10).map(function (p) { return { url: p.post_url, at: p.submitted_at, date: p.date, review: p.review || '', note: p.review === 'rejected' ? (p.review_note || '') : '' }; });
   return {
     ok: true, username: page.username, profile_url: page.profile_url, campaign: c.name, platform: c.platform,
     start: c.start, end: c.end, today: today, stats: stats, recent: recent

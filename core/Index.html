@@ -92,6 +92,14 @@
   .dposts { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
   .dpost { flex: 0 0 280px; display: flex; flex-direction: column; gap: 6px; }
   @media (max-width: 640px) { .dpost { flex-basis: 82vw; } }
+  .rv { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+  .rvs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rvb .btn { flex: 1; justify-content: center; }
+  .rvn { color: var(--bad); overflow-wrap: anywhere; }
+  .rvt { min-height: 54px; font-size: 13px; resize: vertical; }
+  .rvt.bad { border-color: var(--bad); }
+  .rcard.done { opacity: .6; }
+  .rcard.done:hover { opacity: 1; }
   .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 65vh; overflow: auto; padding: 2px; }
   .rcard { padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
   .rh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }

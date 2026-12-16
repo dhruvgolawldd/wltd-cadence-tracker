@@ -6,7 +6,7 @@
 var SCHEMA = {
   campaigns: ['id', 'name', 'platform', 'target_per_day', 'start', 'end', 'owner', 'created_at', 'managers'],
   pages: ['id', 'campaign_id', 'username', 'profile_url', 'target_override', 'token', 'status', 'created_at', 'start'],
-  posts: ['id', 'page_id', 'post_url', 'submitted_at', 'date', 'review'],
+  posts: ['id', 'page_id', 'post_url', 'submitted_at', 'date', 'review', 'review_note'],
   config: ['key', 'value', 'notes']
 };
 

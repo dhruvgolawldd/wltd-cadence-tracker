@@ -204,6 +204,14 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .dposts { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
   .dpost { flex: 0 0 280px; display: flex; flex-direction: column; gap: 6px; }
   @media (max-width: 640px) { .dpost { flex-basis: 82vw; } }
+  .rv { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+  .rvs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rvb .btn { flex: 1; justify-content: center; }
+  .rvn { color: var(--bad); overflow-wrap: anywhere; }
+  .rvt { min-height: 54px; font-size: 13px; resize: vertical; }
+  .rvt.bad { border-color: var(--bad); }
+  .rcard.done { opacity: .6; }
+  .rcard.done:hover { opacity: 1; }
   .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 65vh; overflow: auto; padding: 2px; }
   .rcard { padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
   .rh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -705,9 +713,9 @@ function pagesTable(c) {
     }).join('') + '</tbody></table>';
 }
 
-function bindPageTable(c) {
+function bindPageTable(c, keepDays) {
   var tb = $('#plist tbody'); if (!tb) return;
-  c.pages.forEach(function (p) { if (S.open[p.id]) loadDays(c, p); });
+  if (!keepDays) c.pages.forEach(function (p) { if (S.open[p.id]) loadDays(c, p); });
   tb.onclick = function (e) {
     var b = e.target.closest('button[data-a]'); if (!b) return;
     var p = c.pages.filter(function (x) { return x.id === b.closest('tr').dataset.id; })[0];
@@ -766,16 +774,37 @@ function loadDays(c, p) {
       var counted = list.filter(function (x) { return x.review !== 'rejected'; }).length;
       var inRange = d >= from && d <= c.end;
       var tone = !inRange ? 'neutral' : (counted >= target ? 'good' : (d === c.today ? 'warn' : 'bad'));
-      return '<div class="day"><div class="dh"><b>' + (d === c.today ? 'Today · ' : '') + new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + '</b>' +
+      return '<div class="day" data-day="' + d + '" data-target="' + target + '" data-tone="' + (inRange ? '1' : '') + '"><div class="dh"><b>' + (d === c.today ? 'Today · ' : '') + new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + '</b>' +
         '<span class="badge ' + tone + '">' + counted + ' / ' + target + '</span></div>' +
         (list.length ? '<div class="dposts">' + list.slice().reverse().map(function (x) {
-          return '<div class="dpost"><div class="small muted" style="display:flex;justify-content:space-between;gap:6px"><span>' + esc(x.submitted_at.slice(11, 16)) + ' IST</span>' + reviewBadge(x.review) + '</div>' + igBlock(x.post_url) + '</div>';
+          return '<div class="dpost"><div class="small muted">' + esc(x.submitted_at.slice(11, 16)) + ' IST</div>' + igBlock(x.post_url) + reviewCtl(x) + '</div>';
         }).join('') + '</div>' : '<div class="small muted">No posts' + (tone === 'bad' ? ' — missed' : '') + '</div>') + '</div>';
     }).join('') + (days.length > limit ? '<div><button class="btn sm" data-more>Show earlier days (' + (days.length - limit) + ' more)</button></div>' : '');
+    if (!box.dataset.bound) { box.dataset.bound = 1; bindReview(box, function (el, nx, prev) { dayChanged(c, p, el, nx, prev); }); }
     var more = box.querySelector('[data-more]');
     if (more) more.onclick = function () { S.open[p.id] = limit + 7; loadDays(c, p); };
     igProcess();
   }).catch(fail);
+}
+
+/* After approving/rejecting from the date view: fix that day's badge now, then refresh the page's row figures without reloading the previews. */
+function dayChanged(c, p, el, nx, prev) {
+  var day = el.closest('.day');
+  if (day && (nx.review === 'rejected') !== (prev.review === 'rejected')) {
+    var badge = day.querySelector('.dh .badge');
+    var n = +badge.textContent.split('/')[0] + (nx.review === 'rejected' ? -1 : 1), t = +day.dataset.target;
+    badge.textContent = n + ' / ' + t;
+    if (day.dataset.tone) badge.className = 'badge ' + (n >= t ? 'good' : (day.dataset.day === c.today ? 'warn' : 'bad'));
+  }
+  api('apiGetCampaign', c.id).then(function (c2) {
+    if (!S.current || S.current.id !== c2.id) return;
+    S.current = c2;
+    var tmp = document.createElement('div'); tmp.innerHTML = pagesTable(c2);
+    tmp.querySelectorAll('tr[data-id]').forEach(function (tr) {
+      var old = $('#plist tr[data-id="' + tr.dataset.id + '"]'); if (old) old.replaceWith(tr);
+    });
+    bindPageTable(c2, true);
+  }).catch(function () {});
 }
 
 function addPagesForm(c) {
@@ -818,6 +847,45 @@ function targetForm(c, p) {
     });
 }
 
+/*
+ * Approve / reject control for one post. Rejecting asks for a reason (shown to the
+ * handler). Approved posts can be rejected later and rejected ones approved.
+ * Markup carries the post's state; bindReview() wires every control inside a container.
+ */
+function reviewCtl(x) {
+  var st = x.review || '';
+  var h = '<div class="rv" data-pid="' + esc(x.id) + '" data-st="' + esc(st) + '" data-note="' + esc(x.note || '') + '">';
+  if (st === 'ok') h += '<div class="rvs"><span class="badge good">✓ Approved</span><button class="btn sm danger" data-rv="rej">✕ Reject</button></div>';
+  else if (st === 'rejected') h += '<div class="rvs"><span class="badge bad">✕ Rejected</span><button class="btn sm" data-rv="ok">✓ Approve</button></div>' +
+    (x.note ? '<div class="small rvn">Reason: ' + esc(x.note) + '</div>' : '');
+  else h += '<div class="rvs rvb"><button class="btn sm primary" data-rv="ok">✓ Approve</button><button class="btn sm danger" data-rv="rej">✕ Reject</button></div>';
+  return h + '</div>';
+}
+function bindReview(box, onChange) {
+  box.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-rv]'); if (!b || !box.contains(b)) return;
+    var rv = b.closest('.rv'), a = b.dataset.rv;
+    var cur = { id: rv.dataset.pid, review: rv.dataset.st, note: rv.dataset.note };
+    if (a === 'rej') {
+      rv.innerHTML = '<textarea class="input rvt" rows="2" maxlength="300" placeholder="Reason for rejection (the handler will see this)"></textarea>' +
+        '<div class="rvs rvb"><button class="btn sm danger" data-rv="rejgo">Reject post</button><button class="btn sm ghost" data-rv="cancel">Cancel</button></div>';
+      rv.querySelector('textarea').focus(); return;
+    }
+    if (a === 'cancel') { rv.outerHTML = reviewCtl(cur); return; }
+    var decision = a === 'ok' ? 'ok' : 'rejected';
+    var note = a === 'rejgo' ? rv.querySelector('textarea').value.trim() : '';
+    if (a === 'rejgo' && !note) { var t = rv.querySelector('textarea'); t.classList.add('bad'); t.placeholder = 'Please write a reason for the handler'; t.focus(); return; }
+    b.disabled = true;
+    api('apiReviewPost', cur.id, decision, note).then(function () {
+      var nx = { id: cur.id, review: decision, note: note };
+      var wrap = document.createElement('div'); wrap.innerHTML = reviewCtl(nx);
+      var fresh = wrap.firstChild; rv.replaceWith(fresh);
+      toast(decision === 'ok' ? 'Approved' : 'Rejected');
+      if (onChange) onChange(fresh, nx, cur);
+    }).catch(function (err) { b.disabled = false; fail(err); });
+  });
+}
+
 function reviewBadge(r) {
   return r === 'ok' ? '<span class="badge good">✓ Approved</span>' : (r === 'rejected' ? '<span class="badge bad">✕ Rejected</span>' : '<span class="badge warn">To review</span>');
 }
@@ -831,15 +899,14 @@ function postsModal(p) {
     api('apiPagePosts', p.id).then(function (r) {
       var box = $('#plx', o); if (!box) return;
       box.innerHTML = r.posts.length ? '<table class="t"><tbody>' + r.posts.map(function (x) {
-        return '<tr data-id="' + esc(x.id) + '" data-url="' + esc(x.post_url) + '"><td><a href="' + esc(x.post_url) + '" target="_blank" rel="noopener">' + esc(x.post_url.replace('https://www.instagram.com', '')) + '</a> ' + reviewBadge(x.review) +
-          '<div class="small muted">' + esc(x.submitted_at) + ' IST</div><div class="pv"></div></td>' +
+        return '<tr data-id="' + esc(x.id) + '" data-url="' + esc(x.post_url) + '"><td><a href="' + esc(x.post_url) + '" target="_blank" rel="noopener">' + esc(x.post_url.replace('https://www.instagram.com', '')) + '</a>' +
+          '<div class="small muted">' + esc(x.submitted_at) + ' IST</div>' + reviewCtl(x) + '<div class="pv"></div></td>' +
           '<td class="r" style="white-space:nowrap"><button class="btn sm ghost" data-a="pv">Preview</button>' +
-          (x.review !== 'ok' ? '<button class="btn sm ghost" data-a="ok">Approve</button>' : '') +
-          (x.review !== 'rejected' ? '<button class="btn sm ghost danger" data-a="rejected">Reject</button>' : '<button class="btn sm ghost" data-a="undo">Undo</button>') +
           '<button class="btn sm ghost danger" data-a="del" title="Delete">🗑</button></td></tr>';
       }).join('') + '</tbody></table>' : '<div class="empty">No posts yet.</div>';
     }).catch(fail);
   }
+  bindReview($('#plx', o), function () { refresh(); });
   $('#plx', o).onclick = function (e) {
     var b = e.target.closest('[data-a]'); if (!b) return;
     var tr = b.closest('tr'), id = tr.dataset.id, a = b.dataset.a;
@@ -850,8 +917,7 @@ function postsModal(p) {
       igProcess(); return;
     }
     b.disabled = true;
-    var call = a === 'del' ? api('apiDeletePost', id) : api('apiReviewPost', id, a === 'undo' ? '' : a);
-    call.then(function () { load(); refresh(); }).catch(fail);
+    api('apiDeletePost', id).then(function () { load(); refresh(); }).catch(fail);
   };
   $('#madd', o).onclick = function () {
     api('apiAddPostManual', p.id, $('#mu', o).value, $('#md', o).value).then(function (r) {
@@ -892,18 +958,12 @@ function reviewModal(c) {
       box.innerHTML = '<div class="rgrid">' + shown.map(function (x) {
         return '<div class="card rcard" data-id="' + esc(x.id) + '"><div class="rh"><b>Page @' + esc(x.username) + '</b><span class="small muted">' + esc(x.submitted_at.slice(0, 16)) + '</span></div>' +
           igBlock(x.post_url) +
-          '<div class="ra"><button class="btn sm primary" data-d="ok">✓ Approve</button><button class="btn sm danger" data-d="rejected">✕ Reject</button></div></div>';
+          reviewCtl(x) + '</div>';
       }).join('') + '</div>' + (r.posts.length > shown.length ? '<p class="muted small">Showing ' + shown.length + ' of ' + r.posts.length + '. Review these to see more.</p>' : '');
       igProcess();
     }).catch(fail);
   }
-  $('#rq', o).onclick = function (e) {
-    var b = e.target.closest('[data-d]'); if (!b) return;
-    var card = b.closest('.rcard'); b.disabled = true;
-    api('apiReviewPost', card.dataset.id, b.dataset.d).then(function () {
-      changed = true; card.style.opacity = .35; card.querySelector('.ra').innerHTML = b.dataset.d === 'ok' ? '<span class="badge good">✓ Approved</span>' : '<span class="badge bad">✕ Rejected</span>';
-    }).catch(fail);
-  };
+  bindReview($('#rq', o), function (el) { changed = true; el.closest('.rcard').classList.add('done'); });
   $('#apAll', o).onclick = function () {
     confirmBox('Approve all?', 'Every post waiting for review in this campaign will be approved.', 'Approve all').then(function (ok) {
       if (ok) api('apiApproveAll', c.id).then(function (n) { toast('Approved ' + plural(n, 'post')); refresh(); }).catch(fail);

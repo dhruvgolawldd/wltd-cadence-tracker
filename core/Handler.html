@@ -30,7 +30,9 @@
   .recent { margin-top: 14px; }
   .recent h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin: 0; padding: 14px 16px 6px; }
   .recent ul { list-style: none; margin: 0; padding: 0 0 6px; }
-  .recent li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: 14px; }
+  .recent li { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 14px; }
+  .recent li .row1 { display: flex; justify-content: space-between; gap: 12px; }
+  .recent li .why { color: var(--bad); font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
   .recent li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .recent li .t { color: var(--text-2); white-space: nowrap; font-size: 13px; }
   .center { text-align: center; padding: 60px 20px; }
@@ -146,8 +148,10 @@ function render(s) {
 
   $('recent').innerHTML = s.recent.length ? s.recent.map(function (r) {
     var short = r.url.replace(/^https:\/\/www\.instagram\.com/, '');
-    var tag = r.review === 'rejected' ? ' <span class="badge bad" title="Your manager says this post is not from this page. It does not count.">Rejected</span>' : '';
-    return '<li><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(short) + '</a>' + tag + '</span><span class="t">' + esc(fmtTime(r.at, s.today)) + '</span></li>';
+    var rej = r.review === 'rejected';
+    var tag = rej ? ' <span class="badge bad">Rejected</span>' : '';
+    return '<li' + (rej ? ' class="rej"' : '') + '><div class="row1"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(short) + '</a>' + tag + '</span><span class="t">' + esc(fmtTime(r.at, s.today)) + '</span></div>' +
+      (rej ? '<div class="why">' + (r.note ? 'Reason: ' + esc(r.note) : 'This post does not count.') + '</div>' : '') + '</li>';
   }).join('') : '<li class="muted">No posts yet.</li>';
 }
 
