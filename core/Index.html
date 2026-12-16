@@ -7,7 +7,9 @@
   .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 20px;
     background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
   .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; cursor: pointer; }
-  .brand .dot { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: grid; place-items: center; color: #fff; font-size: 13px; }
+  .brand { min-width: 0; }
+  .bname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand .dot { flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: grid; place-items: center; color: #fff; font-size: 13px; }
   .spacer { flex: 1; }
   .who { cursor: pointer; color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
   main { max-width: 1200px; margin: 0 auto; padding: 24px 20px 60px; }
@@ -96,6 +98,17 @@
     main { padding: 16px 12px 60px; }
     .topbar { padding: 0 12px; }
     .who { display: none; }
+    .brand { font-size: 14.5px; gap: 7px; }
+    .topbar { gap: 6px; }
+    #logoutBtn { padding: 0; width: 34px; justify-content: center; }
+    #logoutBtn .lo-t { display: none; }
+    .topbar .btn.icon { width: 34px; }
+  }
+  @media (max-width: 360px) {
+    .brand { font-size: 13.5px; line-height: 1.15; }
+    .bname { white-space: normal; max-width: 150px; }
+    .brand .dot { width: 20px; height: 20px; }
+    .topbar .btn.icon, #logoutBtn { width: 30px; }
     .title-row .actions { margin-left: 0; width: 100%; }
     .two { grid-template-columns: 1fr; }
     /* Tables become stacked cards on phones */
@@ -117,7 +130,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand" id="home"><span class="dot">✓</span>Cadence Tracker</div>
+  <div class="brand" id="home"><span class="dot">✓</span><span class="bname">WLDD Satellites Tracker</span></div>
   <div class="spacer"></div>
   <span class="who" id="who"></span>
   <button class="btn icon ghost hidden" id="settingsBtn" title="Team & settings" aria-label="Team and settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>

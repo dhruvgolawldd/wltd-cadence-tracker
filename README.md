@@ -1,4 +1,4 @@
-# WLTD Cadence Tracker
+# WLDD Satellites Tracker
 
 A website for tracking how often each surrogate Instagram page posts during OTT campaigns.
 

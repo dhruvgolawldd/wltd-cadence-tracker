@@ -25,7 +25,7 @@ function esc_(s) {
 }
 
 function summary_text_(items, today) {
-  var lines = ['Cadence summary ' + today];
+  var lines = ['WLDD Satellites Tracker daily summary ' + today];
   items.forEach(function (it) {
     var s = it.summary;
     lines.push('');
@@ -41,7 +41,7 @@ function summary_text_(items, today) {
 
 function summary_html_(items, today) {
   var h = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#191919">';
-  h += '<h2 style="margin:0 0 4px">Cadence summary</h2><div style="color:#666">' + today + ' (IST)</div>';
+  h += '<h2 style="margin:0 0 4px">WLDD Satellites Tracker</h2><div style="font-weight:bold;margin-bottom:2px">Daily summary</div><div style="color:#666">' + today + ' (IST)</div>';
   items.forEach(function (it) {
     var s = it.summary, c = it.campaign;
     var badge = s.cadenceMet
@@ -71,8 +71,8 @@ function sendDailySummary() {
     var items = data.byOwner[owner];
     var behindCount = items.reduce(function (n, it) { return n + it.summary.pagesBehind; }, 0);
     var subject = behindCount
-      ? 'Cadence: ' + behindCount + ' page' + (behindCount === 1 ? '' : 's') + ' behind — ' + data.today
-      : 'Cadence: all pages on track — ' + data.today;
+      ? 'WLDD Satellites Tracker: ' + behindCount + ' page' + (behindCount === 1 ? '' : 's') + ' behind — ' + data.today
+      : 'WLDD Satellites Tracker: all pages on track — ' + data.today;
     var opts = { to: owner, subject: subject, htmlBody: summary_html_(items, data.today), body: summary_text_(items, data.today) };
     if (String(cfg.summary_cc || '').trim()) opts.cc = cfg.summary_cc;
     MailApp.sendEmail(opts);
