@@ -212,6 +212,10 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .rvt.bad { border-color: var(--bad); }
   .rcard.done { opacity: .6; }
   .rcard.done:hover { opacity: 1; }
+  .hnd { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; color: var(--text-2); }
+  .hnd a { color: var(--text-2); text-decoration: none; white-space: nowrap; }
+  .hnd a:hover { color: var(--accent); }
+  .hnd a.wa { color: #1a8d4a; font-weight: 500; }
   .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 65vh; overflow: auto; padding: 2px; }
   .rcard { padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
   .rh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -672,7 +676,7 @@ function renderCampaign(c) {
   $('#more').onclick = function (e) {
     openMenu(e.currentTarget, [
       { label: c.isOwner ? 'Edit campaign / admins' : 'Edit campaign', run: function () { campaignForm(c); } },
-      { label: 'Copy all handler links', run: function () { copyText(c.pages.map(function (p) { return '@' + p.username + ': ' + p.link; }).join('\n')); } },
+      { label: 'Copy all handler links', run: function () { copyText(c.pages.map(function (p) { return '@' + p.username + (p.handler_name ? ' (' + p.handler_name + ')' : '') + ': ' + p.link; }).join('\n')); } },
       !c.isOwner ? null : { label: 'Delete campaign', danger: true, run: function () {
         confirmBox('Delete campaign?', 'This deletes <b>' + esc(c.name) + '</b>, its ' + plural(c.pages.length, 'page') + ' and every submitted post from the Sheet. This cannot be undone. Export a report first if you need one.', 'Delete', true).then(function (ok) {
           if (!ok) return;
@@ -701,6 +705,7 @@ function pagesTable(c) {
         '<td><a href="' + esc(p.profile_url) + '" target="_blank" rel="noopener" class="cname">@' + esc(p.username) + '</a>' +
         (p.target_override ? ' <span class="badge neutral" title="Per-page target override">' + p.target_override + '/day</span>' : '') +
         (p.start && p.start > c.start ? ' <span class="badge neutral" title="Counting posts from this date">from ' + fmtShort(p.start) + '</span>' : '') +
+        handlerLine(p) +
         '<div><button class="linkbtn" data-a="day">' + (S.open[p.id] ? '▾ Hide posts' : '▸ Posts by date') + '</button></div></td>' +
         '<td data-l="Today" class="num">' + (st.state === 'active' ? '<b>' + st.todayCount + '</b> / ' + st.todayTarget : '—') + '</td>' +
         '<td data-l="Total" class="num">' + st.total + ' / ' + st.expected + '<div class="bar"><i style="width:' + pct(st.total, st.expected) + '%"></i></div></td>' +
@@ -727,7 +732,11 @@ function bindPageTable(c, keepDays) {
     var paused = p.status === 'paused';
     openMenu(b, [
       { label: 'View / add posts', run: function () { postsModal(p); } },
-      { label: 'Daily target / start date…', run: function () { targetForm(c, p); } },
+      { label: 'Handler details, target, start date…', run: function () { targetForm(c, p); } },
+      p.handler_phone ? { label: 'Send link on WhatsApp', run: function () {
+        var msg = 'Hi' + (p.handler_name ? ' ' + p.handler_name : '') + ', this is your link to submit posts for @' + p.username + ' (' + c.name + '): ' + p.link;
+        window.open('https://wa.me/' + waNumber(p.handler_phone) + '?text=' + encodeURIComponent(msg), '_blank');
+      } } : null,
       { label: paused ? 'Resume page' : 'Pause page', run: function () {
         api('apiUpdatePage', p.id, { status: paused ? 'active' : 'paused' }).then(function () { toast(paused ? 'Resumed' : 'Paused'); refresh(); }).catch(fail);
       } },
@@ -809,9 +818,9 @@ function dayChanged(c, p, el, nx, prev) {
 
 function addPagesForm(c) {
   modal('<h2>Add pages</h2><div id="ferr" class="err hidden"></div>' +
-    '<label class="field"><span>Instagram usernames or profile links — one per line</span>' +
-    '<textarea class="input" id="pl" rows="7" placeholder="@show.fanclub\nhttps://www.instagram.com/series.memes/\nbinge.daily 4"></textarea></label>' +
-    '<div class="small muted" style="margin:-6px 0 12px">Add a number after a name to override its daily target (e.g. <code>binge.daily 4</code>).</div>' +
+    '<label class="field"><span>One page per line: username or profile link, then optionally handler name and phone</span>' +
+    '<textarea class="input" id="pl" rows="7" placeholder="@show.fanclub, Rahul Sharma, 98765 43210\nhttps://www.instagram.com/series.memes/, Priya, +91 91234 56789\nbinge.daily 4"></textarea></label>' +
+    '<div class="small muted" style="margin:-6px 0 12px">Separate with commas. Add a number after the username to override its daily target (e.g. <code>binge.daily 4</code>). Handler details can also be added later from the page’s ⋯ menu.</div>' +
     '<label class="field"><span>Target override for all of these (optional)</span><select class="input" id="po"><option value="">Use campaign target (' + c.target_per_day + '/day)</option>' +
     [1, 2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '">' + n + ' per day</option>'; }).join('') + '</select></label>' +
     '<label class="field"><span>Start counting posts from</span><input class="input" type="date" id="pf" min="' + esc(c.start) + '" max="' + esc(c.end) + '" value="' + esc(c.today > c.start ? (c.today < c.end ? c.today : c.end) : c.start) + '"></label>' +
@@ -834,6 +843,8 @@ function addPagesForm(c) {
 
 function targetForm(c, p) {
   modal('<h2>Settings for @' + esc(p.username) + '</h2><div id="ferr" class="err hidden"></div>' +
+    '<div class="two"><label class="field"><span>Handler name</span><input class="input" id="hn" maxlength="60" value="' + esc(p.handler_name || '') + '" placeholder="e.g. Rahul Sharma"></label>' +
+    '<label class="field"><span>Handler phone</span><input class="input" type="tel" id="hp" value="' + esc(p.handler_phone || '') + '" placeholder="e.g. 98765 43210"></label></div>' +
     '<label class="field"><span>Posts per day</span><select class="input" id="tv"><option value="">Campaign default (' + c.target_per_day + ')</option>' +
     [1, 2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (String(n) === String(p.target_override) ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>' +
     '<div class="small muted" style="margin:-6px 0 12px">The target applies to every counted day, including past days.</div>' +
@@ -842,7 +853,9 @@ function targetForm(c, p) {
     function (o) {
       $('#sv', o).onclick = function () {
         var f = $('#tf', o).value;
-        api('apiUpdatePage', p.id, { target_override: $('#tv', o).value, start: f && f > c.start ? f : '' }).then(function () { closeModal(); toast('Target updated'); refresh(); }).catch(fail);
+        api('apiUpdatePage', p.id, { target_override: $('#tv', o).value, start: f && f > c.start ? f : '', handler_name: $('#hn', o).value, handler_phone: $('#hp', o).value })
+          .then(function () { closeModal(); toast('Saved'); refresh(); })
+          .catch(function (e) { var er = $('#ferr', o); er.textContent = e.message; er.classList.remove('hidden'); });
       };
     });
 }
@@ -884,6 +897,19 @@ function bindReview(box, onChange) {
       if (onChange) onChange(fresh, nx, cur);
     }).catch(function (err) { b.disabled = false; fail(err); });
   });
+}
+
+/* Phone helpers: tel: link and WhatsApp (10-digit numbers are taken as Indian, +91). */
+function waNumber(ph) { var d = String(ph || '').replace(/\D/g, ''); return d.length === 10 ? '91' + d : d; }
+function fmtPhone(ph) {
+  var d = String(ph || ''), m = d.match(/^(\+91)?(\d{5})(\d{5})$/);
+  return m ? (m[1] ? m[1] + ' ' : '') + m[2] + ' ' + m[3] : d;
+}
+function handlerLine(p) {
+  if (!p.handler_name && !p.handler_phone) return '';
+  return '<div class="hnd small">' + (p.handler_name ? '<span>👤 ' + esc(p.handler_name) + '</span>' : '') +
+    (p.handler_phone ? '<a href="tel:' + esc(p.handler_phone) + '" title="Call">📞 ' + esc(fmtPhone(p.handler_phone)) + '</a>' +
+      '<a href="https://wa.me/' + esc(waNumber(p.handler_phone)) + '" target="_blank" rel="noopener" title="WhatsApp" class="wa">WhatsApp</a>' : '') + '</div>';
 }
 
 function reviewBadge(r) {

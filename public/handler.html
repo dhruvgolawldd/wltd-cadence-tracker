@@ -224,7 +224,7 @@ function render(s) {
   var st = s.stats;
   $('avatar').textContent = (s.username[0] || '?').toUpperCase();
   $('username').textContent = '@' + s.username;
-  $('campaign').textContent = s.campaign + ' · ' + s.platform;
+  $('campaign').textContent = (s.handler_name ? 'Hi ' + s.handler_name + ' · ' : '') + s.campaign + ' · ' + s.platform;
 
   var target = st.todayTarget, done = st.todayCount;
   var arc = $('arc');

@@ -302,5 +302,28 @@ test('campaign admins: co-admins can run the campaign, only the owner can change
   b.state.user = 'boss@wltd.in';
   assert.ok(C.apiDeleteCampaign(id));
 });
+test('handler name and phone on pages', () => {
+  const b = createApp({ now: '2026-12-03 11:00:00' });
+  const C = b.ctx;
+  const id = C.apiSaveCampaign({ name: 'H', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const r = C.apiAddPages(id, '@one.page, Rahul Sharma, 98765 43210\nhttps://www.instagram.com/two.page/, +91 91234-56789, Priya K, 4\n@three, @four 3\nfive.page, Amit, 12ab');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.added)), ['@one.page', '@two.page', '@three', '@four']);
+  assert.match(r.errors[0], /five.page.*not a phone/);
+  const pg = (u) => C.apiGetCampaign(id).pages.find((p) => p.username === u);
+  assert.strictEqual(pg('one.page').handler_name, 'Rahul Sharma');
+  assert.strictEqual(pg('one.page').handler_phone, '9876543210');
+  assert.strictEqual(pg('two.page').handler_name, 'Priya K');
+  assert.strictEqual(pg('two.page').handler_phone, '+919123456789');
+  assert.strictEqual(pg('two.page').target_override, '4');
+  assert.strictEqual(pg('four').target_override, '3');
+  assert.strictEqual(pg('three').handler_name, '');
+  C.apiUpdatePage(pg('three').id, { handler_name: '  Neha  ', handler_phone: '99999 88888' });
+  assert.strictEqual(pg('three').handler_name, 'Neha');
+  assert.throws(() => C.apiUpdatePage(pg('three').id, { handler_phone: 'call me' }), /not a phone/);
+  const t3 = pg('three').link.split('t=')[1];
+  b.state.user = '';
+  assert.strictEqual(C.apiHandlerGet(t3).handler_name, 'Neha');
+  assert.strictEqual(C.apiHandlerGet(t3).handler_phone, undefined, 'phone not exposed on handler page');
+});
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

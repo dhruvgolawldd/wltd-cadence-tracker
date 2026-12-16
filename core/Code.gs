@@ -184,6 +184,7 @@ function apiGetCampaign(id) {
     return {
       id: p.id, username: p.username, profile_url: p.profile_url,
       target_override: p.target_override, status: p.status || 'active', start: p.start || '',
+      handler_name: p.handler_name || '', handler_phone: p.handler_phone || '',
       link: handlerLink_(p.token), stats: ps.stats
     };
   });
@@ -236,6 +237,43 @@ function apiDeleteCampaign(id) {
  * Add pages. lines: text with one page per line — '@user', 'user' or a
  * profile link, optionally followed by a target, e.g. '@foo 4'.
  */
+/** Handler contact details: name (free text) and phone (+, digits, spaces, dashes). */
+function cleanHandlerName_(s) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60); }
+function cleanPhone_(s) {
+  var t = String(s || '').replace(/[\s().-]/g, '');
+  if (!t) return '';
+  if (!/^\+?\d{7,15}$/.test(t)) throw new Error('"' + String(s).trim() + '" is not a phone number.');
+  return t;
+}
+function looksLikePhone_(s) { return /^\+?[\d\s().-]{7,20}$/.test(String(s || '').trim()) && String(s).replace(/\D/g, '').length >= 7; }
+
+/**
+ * One line of the "add pages" box → page entries. Accepts
+ *   @user                       @user 4  (4 posts/day)
+ *   @a, @b, @c                  (several pages: each starts with @ or is a link)
+ *   @user, Rahul Sharma, 98765 43210[, 4]   (with handler name / phone)
+ */
+function parsePageLine_(line) {
+  var fields = line.split(/\s*[,|\t]\s*/).filter(String);
+  var asPage = function (f) {
+    var parts = f.trim().split(/\s+/), ov = '';
+    if (parts.length > 1 && /^\d{1,2}$/.test(parts[parts.length - 1])) ov = parts.pop();
+    return parts.length === 1 && ig_parseProfile(parts[0]).ok && !looksLikePhone_(parts[0]) ? { handle: parts[0], override: ov } : null;
+  };
+  var all = fields.map(asPage);
+  var explicit = fields.every(function (f) { return /^@|instagram\.com/i.test(f.trim()); });
+  if (all.every(Boolean) && (fields.length === 1 || explicit)) return all.map(function (x) { return { handle: x.handle, override: x.override, name: '', phone: '' }; });
+  var head = asPage(fields[0]) || { handle: fields[0].split(/\s+/)[0], override: '' };
+  var e = { handle: head.handle, override: head.override, name: '', phone: '' };
+  fields.slice(1).forEach(function (f) {
+    if (/^\d{1,2}$/.test(f) && !e.override) e.override = f;
+    else if (looksLikePhone_(f) && !e.phone) e.phone = f;
+    else if (!e.name) e.name = f;
+    else if (!e.phone) e.phone = f; // validated (and reported) by the caller
+  });
+  return [e];
+}
+
 function apiAddPages(campaignId, lines, defaultOverride, countFrom) {
   var u = auth_manager_();
   var c = auth_campaign_(u, campaignId);
@@ -249,20 +287,24 @@ function apiAddPages(campaignId, lines, defaultOverride, countFrom) {
     var existing = db_all_('pages').filter(function (p) { return p.campaign_id === c.id; })
       .map(function (p) { return p.username; });
     var rows = [];
-    String(lines || '').split(/[\n,]+/).forEach(function (line) {
+    var entries = [];
+    String(lines || '').split(/\n+/).forEach(function (line) {
       line = line.trim();
-      if (!line) return;
-      var parts = line.split(/\s+/);
-      var override = '';
-      if (parts.length > 1 && /^\d+$/.test(parts[parts.length - 1])) override = parts.pop();
-      var r = ig_parsePostUrl(parts[0]).ok ? { ok: false, error: 'That is a post link, not a profile: ' + parts[0] } : ig_parseProfile(parts[0]);
+      if (line) entries = entries.concat(parsePageLine_(line));
+    });
+    entries.forEach(function (en) {
+      var override = en.override;
+      var r = ig_parsePostUrl(en.handle).ok ? { ok: false, error: 'That is a post link, not a profile: ' + en.handle } : ig_parseProfile(en.handle);
       if (!r.ok) { errors.push(r.error); return; }
+      var phone;
+      try { phone = cleanPhone_(en.phone); } catch (err) { errors.push('@' + r.username + ': ' + err.message); return; }
       if (existing.indexOf(r.username) >= 0) { errors.push('@' + r.username + ' is already in this campaign.'); return; }
       existing.push(r.username);
       var ov = override || (Number(defaultOverride) > 0 ? String(Number(defaultOverride)) : '');
       rows.push({
         id: db_newId_('p'), campaign_id: c.id, username: r.username, profile_url: r.url,
-        target_override: ov, token: db_newToken_(), status: 'active', created_at: cad_now_(), start: from
+        target_override: ov, token: db_newToken_(), status: 'active', created_at: cad_now_(), start: from,
+        handler_name: cleanHandlerName_(en.name), handler_phone: phone
       });
       added.push('@' + r.username);
     });
@@ -295,6 +337,8 @@ function apiUpdatePage(pageId, patch) {
     if (patch.start && !cad_isDate_(patch.start)) throw new Error('Bad date.');
     clean.start = patch.start || '';
   }
+  if (patch.handler_name !== undefined) clean.handler_name = cleanHandlerName_(patch.handler_name);
+  if (patch.handler_phone !== undefined) clean.handler_phone = cleanPhone_(patch.handler_phone);
   if (patch.username !== undefined) {
     var r = ig_parseProfile(patch.username);
     if (!r.ok) throw new Error(r.error);
@@ -410,11 +454,11 @@ function apiExportCsv(campaignId, kind) {
     });
     return { filename: safe + '-posts-' + today + '.csv', csv: toCsv_(rows) };
   }
-  rows = [['campaign', 'platform', 'owner', 'start', 'end', 'as_of', 'username', 'profile_url', 'status', 'counted_from',
+  rows = [['campaign', 'platform', 'owner', 'start', 'end', 'as_of', 'username', 'profile_url', 'handler_name', 'handler_phone', 'status', 'counted_from',
     'daily_target', 'days_counted', 'expected', 'posted', 'behind', 'missed_before_today', 'today_posted', 'today_target', 'last_post_ist', 'cadence']];
   cad_sortPages(b.list).forEach(function (ps) {
     var s = ps.stats;
-    rows.push([c.name, c.platform, c.owner, c.start, c.end, today, ps.page.username, ps.page.profile_url, ps.page.status, s.start,
+    rows.push([c.name, c.platform, c.owner, c.start, c.end, today, ps.page.username, ps.page.profile_url, ps.page.handler_name || '', ps.page.handler_phone || '', ps.page.status, s.start,
       s.target, s.days, s.expected, s.total, s.behind, s.missed, s.todayCount, s.todayTarget, s.lastPostAt,
       s.paused ? 'paused' : (s.behind ? 'behind' : 'on track')]);
   });
@@ -445,7 +489,7 @@ function handlerState_(page) {
   var recent = posts.slice().sort(function (a, b) { return a.submitted_at < b.submitted_at ? 1 : -1; })
     .slice(0, 10).map(function (p) { return { url: p.post_url, at: p.submitted_at, date: p.date, review: p.review || '', note: p.review === 'rejected' ? (p.review_note || '') : '' }; });
   return {
-    ok: true, username: page.username, profile_url: page.profile_url, campaign: c.name, platform: c.platform,
+    ok: true, username: page.username, profile_url: page.profile_url, handler_name: page.handler_name || '', campaign: c.name, platform: c.platform,
     start: c.start, end: c.end, today: today, stats: stats, recent: recent
   };
 }
