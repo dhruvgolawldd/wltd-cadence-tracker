@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<?!= include('Styles') ?>
+</head>
+<body>
+  <div style="max-width:420px;margin:80px auto;padding:24px;text-align:center" class="card">
+    <div style="font-size:40px">🔒</div>
+    <h2 style="margin:8px 0">Managers only</h2>
+    <? if (reason === 'domain') { ?>
+      <p class="muted">Sign in with your organisation Google account to open the cadence dashboard.</p>
+    <? } else { ?>
+      <p class="muted">This dashboard needs an organisation Google sign-in. Open the manager link (not a page handler link) while signed in to your work account.</p>
+    <? } ?>
+    <p class="muted small">Page handlers: use the personal link your campaign manager shared with you.</p>
+  </div>
+</body>
+</html>

@@ -1,0 +1,565 @@
+<script>
+/* Manager dashboard — vanilla JS single-page app talking to Code.gs via google.script.run. */
+var S = { route: '#/', boot: null, campaigns: [], current: null, filters: { q: '', owner: '', platform: '', state: 'active' } };
+
+// ----------------------------------------------------------------- utils --
+function $(sel, root) { return (root || document).querySelector(sel); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function api(fn) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function (resolve, reject) {
+    var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) { reject(e && e.message ? e : new Error(String(e))); });
+    r[fn].apply(r, args);
+  });
+}
+function toast(msg, isErr) {
+  var t = document.createElement('div');
+  t.className = 'toast' + (isErr ? ' err' : '');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(function () { t.remove(); }, isErr ? 5000 : 2200);
+}
+function fail(e) { toast((e && e.message || String(e)).replace(/^Error:\s*/, ''), true); }
+function istMs(ts) { return Date.parse(ts.replace(' ', 'T') + '+05:30'); }
+function ago(ts) {
+  if (!ts) return '—';
+  var m = Math.round((Date.now() - istMs(ts)) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + 'm ago';
+  var h = Math.round(m / 60);
+  if (h < 24) return h + 'h ago';
+  var d = Math.round(h / 24);
+  return d + 'd ago';
+}
+function fmtDate(d) {
+  if (!d) return '';
+  return new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+function fmtShort(d) { return new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+function pct(a, b) { return b ? Math.min(100, Math.round(a / b * 100)) : 0; }
+
+function copyText(text) {
+  function fallback() {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    if (ok) toast('Link copied'); else promptCopy(text);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { toast('Link copied'); }, fallback);
+  } else fallback();
+}
+function promptCopy(text) {
+  modal('<h2>Copy link</h2><input class="input" id="cp" readonly value="' + esc(text) + '"><div class="foot"><button class="btn" data-close>Done</button></div>');
+  var i = $('#cp'); i.focus(); i.select();
+}
+
+function download(filename, text) {
+  var blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// -------------------------------------------------------------- theming --
+function applyTheme(t) {
+  if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
+}
+try { applyTheme(localStorage.getItem('cadence-theme')); } catch (e) {}
+$('#themeBtn').onclick = function () {
+  var cur = document.documentElement.getAttribute('data-theme') ||
+    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  var next = cur === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try { localStorage.setItem('cadence-theme', next); } catch (e) {}
+  if (S.current) drawCharts(S.current);
+};
+
+// ---------------------------------------------------------------- modal --
+function modal(html, onReady) {
+  closeModal();
+  var o = document.createElement('div');
+  o.className = 'overlay'; o.id = 'overlay';
+  o.innerHTML = '<div class="card modal" role="dialog" aria-modal="true">' + html + '</div>';
+  o.addEventListener('mousedown', function (e) { if (e.target === o) closeModal(); });
+  o.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) closeModal(); });
+  document.body.appendChild(o);
+  var f = o.querySelector('input:not([readonly]),select,textarea'); if (f) f.focus();
+  if (onReady) onReady(o);
+  return o;
+}
+function closeModal() { var o = $('#overlay'); if (o) o.remove(); }
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeModal(); closeMenu(); } });
+
+function confirmBox(title, body, okLabel, danger) {
+  return new Promise(function (resolve) {
+    modal('<h2>' + esc(title) + '</h2><p class="muted" style="margin:0">' + body + '</p><div class="foot"><button class="btn" data-close>Cancel</button><button class="btn ' + (danger ? 'primary" style="background:var(--bad);border-color:var(--bad)' : 'primary') + '" id="ok">' + esc(okLabel) + '</button></div>',
+      function (o) { $('#ok', o).onclick = function () { closeModal(); resolve(true); }; });
+  });
+}
+
+function closeMenu() { var m = $('#menu'); if (m) m.remove(); }
+function openMenu(anchor, items) {
+  closeMenu();
+  var m = document.createElement('div');
+  m.className = 'menu'; m.id = 'menu';
+  m.innerHTML = items.map(function (it, i) { return '<button data-i="' + i + '" class="' + (it.danger ? 'danger' : '') + '">' + esc(it.label) + '</button>'; }).join('');
+  document.body.appendChild(m);
+  var r = anchor.getBoundingClientRect();
+  var left = Math.min(window.innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth + window.scrollX);
+  m.style.left = Math.max(8, left) + 'px';
+  m.style.top = (r.bottom + window.scrollY + 4) + 'px';
+  m.onclick = function (e) { var b = e.target.closest('button'); if (!b) return; closeMenu(); items[+b.dataset.i].run(); };
+  setTimeout(function () { document.addEventListener('click', closeMenu, { once: true }); }, 0);
+}
+
+// ---------------------------------------------------------------- badges --
+function cadenceBadge(s) {
+  if (s.state === 'upcoming') return '<span class="badge neutral">Starts soon</span>';
+  if (!s.pagesTotal) return '<span class="badge neutral">No pages</span>';
+  if (s.cadenceMet) return '<span class="badge good">✓ Cadence met</span>';
+  if (!s.pagesMissed && s.state === 'active') return '<span class="badge warn">◷ Due today</span>';
+  return '<span class="badge bad">✕ Not met</span>';
+}
+function stateBadge(state) {
+  return { active: '<span class="badge info">Active</span>', upcoming: '<span class="badge neutral">Upcoming</span>', completed: '<span class="badge neutral">Completed</span>' }[state];
+}
+function pageBadge(st) {
+  if (st.paused) return '<span class="badge paused">⏸ Paused</span>';
+  if (st.state === 'upcoming') return '<span class="badge neutral">Not started</span>';
+  if (st.behind === 0) return '<span class="badge good">✓ On track</span>';
+  if (st.missed === 0) return '<span class="badge warn" title="Only today\'s posts are outstanding">◷ ' + st.behind + ' due today</span>';
+  return '<span class="badge bad" title="' + st.missed + ' missed on earlier days">✕ ' + st.behind + ' behind</span>';
+}
+
+// -------------------------------------------------------------- routing --
+function go(r) {
+  S.route = r;
+  try { google.script.history.push({ r: r }, {}, r.replace(/^#\/?/, '')); } catch (e) {}
+  route();
+}
+function route() {
+  closeMenu(); closeModal(); window.scrollTo(0, 0);
+  var m = /^#\/c\/(.+)$/.exec(S.route || '');
+  if (m) showCampaign(decodeURIComponent(m[1])); else showList();
+}
+// Browser back/forward inside the Apps Script frame.
+try { google.script.history.setChangeHandler(function (e) { S.route = (e.state && e.state.r) || '#/'; route(); }); } catch (e) {}
+$('#home').onclick = function () { go('#/'); };
+
+// ------------------------------------------------------------ list view --
+function showList() {
+  S.current = null;
+  var v = $('#view');
+  if (!S.campaigns.length) v.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+  api('apiListCampaigns').then(function (list) { S.campaigns = list; renderList(); }).catch(function (e) {
+    v.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  });
+}
+
+function filteredCampaigns() {
+  var f = S.filters;
+  return S.campaigns.filter(function (c) {
+    if (f.state !== 'all' && c.summary.state !== f.state) return false;
+    if (f.owner && c.owner !== f.owner) return false;
+    if (f.platform && c.platform !== f.platform) return false;
+    if (f.q && (c.name + ' ' + c.platform + ' ' + c.owner).toLowerCase().indexOf(f.q.toLowerCase()) < 0) return false;
+    return true;
+  });
+}
+
+function renderList() {
+  var v = $('#view'), f = S.filters;
+  var owners = {}, platforms = {};
+  S.campaigns.forEach(function (c) { owners[c.owner] = 1; platforms[c.platform] = 1; });
+  var active = S.campaigns.filter(function (c) { return c.summary.state === 'active'; });
+  var k = active.reduce(function (a, c) {
+    var s = c.summary;
+    a.behind += s.pagesBehind; a.missed += s.pagesMissed; a.pages += s.pagesTotal; a.tp += s.todayPosts; a.tt += s.todayTarget;
+    a.met += s.cadenceMet ? 1 : 0; return a;
+  }, { behind: 0, missed: 0, pages: 0, tp: 0, tt: 0, met: 0 });
+
+  var html = '<div class="title-row"><div><h1>Campaigns</h1><div class="meta">' +
+    (S.boot.isAdmin ? 'Admin view · all campaigns' : 'Your campaigns') + ' · Today ' + fmtDate(S.boot.today) + ' IST</div></div>' +
+    '<div class="actions"><button class="btn primary" id="newC">＋ New campaign</button></div></div>';
+
+  if (!S.boot.handlerUrlSet && S.boot.isAdmin) {
+    html += '<div class="note">⚠︎ <b>handler_url</b> is not set in the <i>config</i> tab, so handler links point at this deployment. Handlers outside your domain will not be able to open them. See README → Deploy.</div>';
+  }
+
+  html += '<div class="kpis">' +
+    kpi('Active campaigns', active.length, '', k.met + ' meeting cadence') +
+    kpi('Pages behind', k.behind, ' / ' + k.pages, k.missed ? k.missed + ' missed earlier days' : 'none missed earlier days', k.missed ? 'bad' : '') +
+    kpi('Posts today', k.tp, ' / ' + k.tt, pct(k.tp, k.tt) + '% of today’s target') +
+    kpi('Campaigns', S.campaigns.length, '', S.campaigns.filter(function (c) { return c.summary.state === 'completed'; }).length + ' completed') +
+    '</div>';
+
+  html += '<div class="filters">' +
+    '<input class="input search" id="fq" placeholder="Search campaigns" value="' + esc(f.q) + '">' +
+    '<select class="input" id="fo"><option value="">All owners</option>' + Object.keys(owners).sort().map(function (o) { return '<option' + (o === f.owner ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>' +
+    '<select class="input" id="fp"><option value="">All platforms</option>' + Object.keys(platforms).sort().map(function (o) { return '<option' + (o === f.platform ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>' +
+    '<div class="seg" id="fs">' + ['active', 'upcoming', 'completed', 'all'].map(function (s) {
+      return '<button data-s="' + s + '" class="' + (f.state === s ? 'on' : '') + '">' + s[0].toUpperCase() + s.slice(1) + '</button>';
+    }).join('') + '</div></div>';
+
+  html += '<div class="card" id="clist"></div>';
+  v.innerHTML = html;
+  renderCampaignRows();
+
+  $('#newC').onclick = function () { campaignForm(); };
+  $('#fq').oninput = function () { f.q = this.value; renderCampaignRows(); };
+  $('#fo').onchange = function () { f.owner = this.value; renderCampaignRows(); };
+  $('#fp').onchange = function () { f.platform = this.value; renderCampaignRows(); };
+  $('#fs').onclick = function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    f.state = b.dataset.s;
+    Array.prototype.forEach.call(this.children, function (x) { x.classList.toggle('on', x === b); });
+    renderCampaignRows();
+  };
+}
+
+function kpi(label, value, of, detail, tone) {
+  return '<div class="card kpi"><div class="k">' + esc(label) + '</div><div class="v num"' + (tone === 'bad' && value ? ' style="color:var(--bad)"' : '') + '>' + value +
+    (of ? '<small>' + of + '</small>' : '') + '</div>' + (detail ? '<div class="d">' + detail + '</div>' : '') + '</div>';
+}
+
+function renderCampaignRows() {
+  var list = filteredCampaigns(), box = $('#clist');
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">' + (S.campaigns.length ? 'No campaigns match these filters.' : 'No campaigns yet. Create your first one.') + '</div>';
+    return;
+  }
+  box.innerHTML = '<table class="t stack"><thead><tr><th>Campaign</th><th>Owner</th><th>Dates</th><th>Pages behind</th><th>Posts</th><th>Today</th><th>Cadence</th></tr></thead><tbody>' +
+    list.map(function (c) {
+      var s = c.summary;
+      var day = s.state === 'active' ? 'Day ' + s.daysElapsed + ' of ' + s.daysTotal : (s.state === 'upcoming' ? 'Starts ' + fmtShort(c.start) : 'Ended ' + fmtShort(c.end));
+      return '<tr class="click' + (s.state === 'active' && s.pagesMissed ? ' row-bad' : '') + '" data-id="' + esc(c.id) + '">' +
+        '<td><div class="cname">' + esc(c.name) + '</div><div class="small muted">' + esc(c.platform) + ' · ' + c.target_per_day + '/day per page</div></td>' +
+        '<td data-l="Owner" class="small">' + esc(c.owner) + '</td>' +
+        '<td data-l="Dates" class="small"><div>' + fmtShort(c.start) + ' – ' + fmtShort(c.end) + '</div><div class="muted">' + day + '</div></td>' +
+        '<td data-l="Pages behind" class="num">' + (s.pagesBehind ? '<b style="color:var(--' + (s.pagesMissed ? 'bad' : 'warn') + ')">' + s.pagesBehind + '</b>' : '0') + ' / ' + s.pagesTotal + '</td>' +
+        '<td data-l="Posts" class="num">' + s.totalPosts + ' / ' + s.expectedPosts + '<div class="bar"><i style="width:' + pct(s.totalPosts, s.expectedPosts) + '%"></i></div></td>' +
+        '<td data-l="Today" class="num">' + (s.state === 'active' ? s.todayPosts + ' / ' + s.todayTarget : '—') + '</td>' +
+        '<td>' + cadenceBadge(s) + '</td></tr>';
+    }).join('') + '</tbody></table>';
+  box.querySelector('tbody').onclick = function (e) {
+    var tr = e.target.closest('tr'); if (tr) go('#/c/' + encodeURIComponent(tr.dataset.id));
+  };
+}
+
+// --------------------------------------------------------- campaign form --
+function campaignForm(c) {
+  var isNew = !c;
+  c = c || { name: '', platform: S.boot.platforms[0] || '', target_per_day: 3, start: S.boot.today, end: '', owner: S.boot.user };
+  var plats = S.boot.platforms.slice();
+  if (c.platform && plats.indexOf(c.platform) < 0) plats.push(c.platform);
+  modal('<h2>' + (isNew ? 'New campaign' : 'Edit campaign') + '</h2><div id="ferr" class="err hidden"></div>' +
+    '<label class="field"><span>Campaign name</span><input class="input" id="cn" value="' + esc(c.name) + '" placeholder="e.g. Made in Heaven S3 launch"></label>' +
+    '<div class="two"><label class="field"><span>OTT platform</span><select class="input" id="cp">' + plats.map(function (p) { return '<option' + (p === c.platform ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="field"><span>Posts per page per day</span><select class="input" id="ct">' + [1, 2, 3, 4, 5, 6].map(function (n) { return '<option' + (n === +c.target_per_day ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label></div>' +
+    '<div class="two"><label class="field"><span>Start date</span><input class="input" type="date" id="cs" value="' + esc(c.start) + '"></label>' +
+    '<label class="field"><span>End date</span><input class="input" type="date" id="ce" value="' + esc(c.end) + '"></label></div>' +
+    '<label class="field"><span>Owner (email)</span><input class="input" type="email" id="co" value="' + esc(c.owner) + '"></label>' +
+    '<div class="small muted">Managers see campaigns they own; admins see all.</div>' +
+    '<div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="save">' + (isNew ? 'Create campaign' : 'Save') + '</button></div>',
+    function (o) {
+      $('#cs', o).onchange = function () {
+        if (!$('#ce', o).value && this.value) {
+          var d = new Date(this.value + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 29);
+          $('#ce', o).value = d.toISOString().slice(0, 10);
+        }
+      };
+      $('#save', o).onclick = function () {
+        var btn = this;
+        var data = { id: c.id, name: $('#cn', o).value, platform: $('#cp', o).value, target_per_day: +$('#ct', o).value, start: $('#cs', o).value, end: $('#ce', o).value, owner: $('#co', o).value };
+        btn.disabled = true;
+        api('apiSaveCampaign', data).then(function (id) {
+          closeModal(); toast(isNew ? 'Campaign created' : 'Saved');
+          if (isNew) go('#/c/' + encodeURIComponent(id)); else showCampaign(id);
+        }).catch(function (e) {
+          btn.disabled = false; var er = $('#ferr', o); er.textContent = e.message; er.classList.remove('hidden');
+        });
+      };
+    });
+}
+
+// -------------------------------------------------------- campaign view --
+function showCampaign(id) {
+  var v = $('#view');
+  if (!S.current || S.current.id !== id) v.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+  return api('apiGetCampaign', id).then(function (c) { S.current = c; renderCampaign(c); }).catch(function (e) {
+    v.innerHTML = '<div class="back" onclick="go(\'#/\')">← All campaigns</div><div class="empty">' + esc(e.message) + '</div>';
+  });
+}
+function refresh() { return S.current ? showCampaign(S.current.id) : null; }
+
+function renderCampaign(c) {
+  var s = c.summary;
+  var day = s.state === 'active' ? 'Day ' + s.daysElapsed + ' of ' + s.daysTotal : (s.state === 'upcoming' ? 'Starts in ' + plural(Math.round((Date.parse(c.start) - Date.parse(c.today)) / 864e5), 'day') : 'Ended');
+  var html = '<div class="back" id="back">← All campaigns</div>' +
+    '<div class="title-row"><div><h1>' + esc(c.name) + '</h1><div class="meta">' + stateBadge(s.state) + '<span>' + esc(c.platform) + '</span><span>' + fmtDate(c.start) + ' – ' + fmtDate(c.end) + ' · ' + day + '</span><span>' + c.target_per_day + ' posts/page/day</span><span>Owner ' + esc(c.owner) + '</span></div></div>' +
+    '<div class="actions"><button class="btn primary" id="addP">＋ Add pages</button><button class="btn" id="exp">⇩ Export</button><button class="btn icon" id="more" title="More">⋯</button></div></div>';
+
+  html += '<div class="kpis">' +
+    '<div class="card kpi"><div class="k">Overall cadence</div><div class="v" style="font-size:20px;margin-top:8px">' + cadenceBadge(s).replace('class="badge', 'style="font-size:14px;padding:4px 12px" class="badge') + '</div><div class="d">' +
+    (s.cadenceMet ? 'Every page has met its expected posts' : (s.pagesTotal ? plural(s.behindPosts, 'post') + ' short across pages' : 'Add pages to start tracking')) + '</div></div>' +
+    kpi('Pages behind', s.pagesBehind, ' / ' + s.pagesTotal, (s.pagesMissed ? s.pagesMissed + ' missed earlier days' : 'none missed earlier days') + (s.pagesPaused ? ' · ' + s.pagesPaused + ' paused' : ''), s.pagesMissed ? 'bad' : '') +
+    kpi('Posts', s.totalPosts, ' / ' + s.expectedPosts, pct(s.totalPosts, s.expectedPosts) + '% of expected to date') +
+    kpi('Today', s.state === 'active' ? s.todayPosts : '—', s.state === 'active' ? ' / ' + s.todayTarget : '', s.state === 'active' ? (s.todayTarget - s.todayPosts > 0 ? (s.todayTarget - s.todayPosts) + ' still to post today' : 'Today’s target reached') : 'Campaign not running today') +
+    '</div>';
+
+  html += '<div class="section-h"><h2>Pages</h2><span class="muted small">' + plural(c.pages.length, 'page') + ' · behind first · links are unique per page</span></div>';
+  html += '<div class="card" id="plist">' + pagesTable(c) + '</div>';
+
+  html += '<div class="grid2"><div class="card chart-card"><div style="display:flex;align-items:flex-start;gap:8px"><div style="flex:1"><h3>Posts per day</h3><div class="sub">All pages combined vs. daily target</div></div>' +
+    '<button class="btn sm ghost" id="tblT">Table</button></div><div class="chart" id="chart"></div><div id="ctable" class="hidden"></div></div>' +
+    '<div class="card chart-card"><h3>Leaderboard</h3><div class="sub">Posts to date (share of expected)</div><ul class="lb" id="lb"></ul></div></div>';
+
+  $('#view').innerHTML = html;
+  $('#back').onclick = function () { go('#/'); };
+  $('#addP').onclick = function () { addPagesForm(c); };
+  $('#exp').onclick = function (e) {
+    openMenu(e.currentTarget, [
+      { label: 'Campaign report (per page)', run: function () { exportCsv(c.id, 'summary'); } },
+      { label: 'All submitted posts', run: function () { exportCsv(c.id, 'posts'); } }
+    ]);
+  };
+  $('#more').onclick = function (e) {
+    openMenu(e.currentTarget, [
+      { label: 'Edit campaign', run: function () { campaignForm(c); } },
+      { label: 'Copy all handler links', run: function () { copyText(c.pages.map(function (p) { return '@' + p.username + ': ' + p.link; }).join('\n')); } },
+      { label: 'Delete campaign', danger: true, run: function () {
+        confirmBox('Delete campaign?', 'This deletes <b>' + esc(c.name) + '</b>, its ' + plural(c.pages.length, 'page') + ' and every submitted post from the Sheet. This cannot be undone. Export a report first if you need one.', 'Delete', true).then(function (ok) {
+          if (!ok) return;
+          api('apiDeleteCampaign', c.id).then(function () { toast('Campaign deleted'); S.campaigns = []; go('#/'); }).catch(fail);
+        });
+      } }
+    ]);
+  };
+  $('#tblT').onclick = function () {
+    var t = $('#ctable'), ch = $('#chart');
+    var showTable = t.classList.contains('hidden');
+    t.classList.toggle('hidden', !showTable); ch.classList.toggle('hidden', showTable);
+    this.textContent = showTable ? 'Chart' : 'Table';
+  };
+  bindPageTable(c);
+  drawCharts(c);
+}
+
+function pagesTable(c) {
+  if (!c.pages.length) return '<div class="empty">No pages yet. Click <b>Add pages</b> and paste Instagram usernames or profile links.</div>';
+  return '<table class="t stack"><thead><tr><th>Page</th><th>Today</th><th>Total / expected</th><th>Status</th><th>Last post</th><th>Handler link</th><th></th></tr></thead><tbody>' +
+    c.pages.map(function (p) {
+      var st = p.stats;
+      var cls = st.paused ? 'row-paused' : (st.tone === 'bad' ? 'row-bad' : '');
+      return '<tr class="' + cls + '" data-id="' + esc(p.id) + '">' +
+        '<td><a href="' + esc(p.profile_url) + '" target="_blank" rel="noopener" class="cname">@' + esc(p.username) + '</a>' +
+        (p.target_override ? ' <span class="badge neutral" title="Per-page target override">' + p.target_override + '/day</span>' : '') +
+        (p.start && p.start > c.start ? ' <span class="badge neutral" title="Counting posts from this date">from ' + fmtShort(p.start) + '</span>' : '') + '</td>' +
+        '<td data-l="Today" class="num">' + (st.state === 'active' ? '<b>' + st.todayCount + '</b> / ' + st.todayTarget : '—') + '</td>' +
+        '<td data-l="Total" class="num">' + st.total + ' / ' + st.expected + '<div class="bar"><i style="width:' + pct(st.total, st.expected) + '%"></i></div></td>' +
+        '<td>' + pageBadge(st) + (st.missed && !st.paused && st.state === 'active' ? '<div class="small muted">' + st.missed + ' from earlier days</div>' : '') + '</td>' +
+        '<td data-l="Last post" class="small" title="' + esc(st.lastPostAt) + '">' + ago(st.lastPostAt) + '</td>' +
+        '<td><div class="linkcell"><button class="btn sm" data-a="copy">⧉ Copy link</button><code class="hide-sm">' + esc(p.link.replace(/^https?:\/\//, '')) + '</code></div></td>' +
+        '<td class="act r"><button class="btn sm icon ghost" data-a="menu" title="Page actions">⋯</button></td></tr>';
+    }).join('') + '</tbody></table>';
+}
+
+function bindPageTable(c) {
+  var tb = $('#plist tbody'); if (!tb) return;
+  tb.onclick = function (e) {
+    var b = e.target.closest('button[data-a]'); if (!b) return;
+    var p = c.pages.filter(function (x) { return x.id === b.closest('tr').dataset.id; })[0];
+    if (b.dataset.a === 'copy') return copyText(p.link);
+    var paused = p.status === 'paused';
+    openMenu(b, [
+      { label: 'View / add posts', run: function () { postsModal(p); } },
+      { label: 'Daily target / start date…', run: function () { targetForm(c, p); } },
+      { label: paused ? 'Resume page' : 'Pause page', run: function () {
+        api('apiUpdatePage', p.id, { status: paused ? 'active' : 'paused' }).then(function () { toast(paused ? 'Resumed' : 'Paused'); refresh(); }).catch(fail);
+      } },
+      { label: 'Open handler page', run: function () { window.open(p.link, '_blank'); } },
+      { label: 'Regenerate link', run: function () {
+        confirmBox('Regenerate link?', 'The old link for <b>@' + esc(p.username) + '</b> stops working immediately. Send the new link to the handler.', 'Regenerate').then(function (ok) {
+          if (!ok) return;
+          api('apiRegenerateLink', p.id).then(function (link) { refresh(); promptCopy(link); }).catch(fail);
+        });
+      } },
+      { label: 'Remove page', danger: true, run: function () {
+        modal('<h2>Remove @' + esc(p.username) + '?</h2><p class="muted">The page and its handler link are removed from this campaign.</p>' +
+          '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="delp"> Also delete its ' + plural(st(p), 'submitted post') + '</label>' +
+          '<div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" style="background:var(--bad);border-color:var(--bad)" id="rm">Remove</button></div>',
+          function (o) {
+            $('#rm', o).onclick = function () {
+              api('apiRemovePage', p.id, $('#delp', o).checked).then(function () { closeModal(); toast('Page removed'); refresh(); }).catch(fail);
+            };
+          });
+      } }
+    ]);
+  };
+  function st(p) { return p.stats.allPosts; }
+}
+
+function addPagesForm(c) {
+  modal('<h2>Add pages</h2><div id="ferr" class="err hidden"></div>' +
+    '<label class="field"><span>Instagram usernames or profile links — one per line</span>' +
+    '<textarea class="input" id="pl" rows="7" placeholder="@show.fanclub\nhttps://www.instagram.com/series.memes/\nbinge.daily 4"></textarea></label>' +
+    '<div class="small muted" style="margin:-6px 0 12px">Add a number after a name to override its daily target (e.g. <code>binge.daily 4</code>).</div>' +
+    '<label class="field"><span>Target override for all of these (optional)</span><select class="input" id="po"><option value="">Use campaign target (' + c.target_per_day + '/day)</option>' +
+    [1, 2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '">' + n + ' per day</option>'; }).join('') + '</select></label>' +
+    '<label class="field"><span>Start counting posts from</span><input class="input" type="date" id="pf" min="' + esc(c.start) + '" max="' + esc(c.end) + '" value="' + esc(c.today > c.start ? (c.today < c.end ? c.today : c.end) : c.start) + '"></label>' +
+    '<div class="small muted" style="margin:-6px 0 4px">Pages added mid-campaign are not counted as behind for days before this date.</div>' +
+    '<div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="go">Add pages</button></div>',
+    function (o) {
+      $('#go', o).onclick = function () {
+        var btn = this; btn.disabled = true;
+        api('apiAddPages', c.id, $('#pl', o).value, $('#po', o).value, $('#pf', o).value).then(function (r) {
+          btn.disabled = false;
+          if (r.errors.length) {
+            var er = $('#ferr', o); er.textContent = (r.added.length ? 'Added ' + r.added.join(', ') + '.\n' : '') + r.errors.join('\n'); er.classList.remove('hidden');
+            $('#pl', o).value = '';
+            refresh();
+          } else { closeModal(); toast('Added ' + plural(r.added.length, 'page')); refresh(); }
+        }).catch(function (e) { btn.disabled = false; var er = $('#ferr', o); er.textContent = e.message; er.classList.remove('hidden'); });
+      };
+    });
+}
+
+function targetForm(c, p) {
+  modal('<h2>Settings for @' + esc(p.username) + '</h2><div id="ferr" class="err hidden"></div>' +
+    '<label class="field"><span>Posts per day</span><select class="input" id="tv"><option value="">Campaign default (' + c.target_per_day + ')</option>' +
+    [1, 2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (String(n) === String(p.target_override) ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>' +
+    '<div class="small muted" style="margin:-6px 0 12px">The target applies to every counted day, including past days.</div>' +
+    '<label class="field"><span>Count posts from</span><input class="input" type="date" id="tf" min="' + esc(c.start) + '" max="' + esc(c.end) + '" value="' + esc(p.start || c.start) + '"></label>' +
+    '<div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="sv">Save</button></div>',
+    function (o) {
+      $('#sv', o).onclick = function () {
+        var f = $('#tf', o).value;
+        api('apiUpdatePage', p.id, { target_override: $('#tv', o).value, start: f && f > c.start ? f : '' }).then(function () { closeModal(); toast('Target updated'); refresh(); }).catch(fail);
+      };
+    });
+}
+
+function postsModal(p) {
+  var o = modal('<h2>Posts by @' + esc(p.username) + '</h2><div id="ferr" class="err hidden"></div>' +
+    '<div style="display:flex;gap:8px;margin-bottom:12px"><input class="input" id="mu" placeholder="Add a post link manually"><input class="input" type="date" id="md" style="width:150px" value="' + esc(S.current.today) + '"><button class="btn" id="madd">Add</button></div>' +
+    '<div class="postlist" id="plx"><div class="empty"><span class="spinner"></span></div></div><div class="foot"><button class="btn" data-close>Close</button></div>');
+  function load() {
+    api('apiPagePosts', p.id).then(function (r) {
+      var box = $('#plx', o); if (!box) return;
+      box.innerHTML = r.posts.length ? '<table class="t"><tbody>' + r.posts.map(function (x) {
+        return '<tr data-id="' + esc(x.id) + '"><td><a href="' + esc(x.post_url) + '" target="_blank" rel="noopener">' + esc(x.post_url.replace('https://www.instagram.com', '')) + '</a><div class="small muted">' + esc(x.submitted_at) + ' IST</div></td>' +
+          '<td class="r"><button class="btn sm ghost danger" data-del>Delete</button></td></tr>';
+      }).join('') + '</tbody></table>' : '<div class="empty">No posts yet.</div>';
+    }).catch(fail);
+  }
+  $('#plx', o).onclick = function (e) {
+    var b = e.target.closest('[data-del]'); if (!b) return;
+    b.disabled = true;
+    api('apiDeletePost', b.closest('tr').dataset.id).then(function () { load(); refresh(); }).catch(fail);
+  };
+  $('#madd', o).onclick = function () {
+    api('apiAddPostManual', p.id, $('#mu', o).value, $('#md', o).value).then(function (r) {
+      var er = $('#ferr', o);
+      if (!r.ok) { er.textContent = r.error; er.classList.remove('hidden'); return; }
+      er.classList.add('hidden'); $('#mu', o).value = ''; load(); refresh();
+    }).catch(fail);
+  };
+  load();
+}
+
+function exportCsv(id, kind) {
+  toast('Preparing CSV…');
+  api('apiExportCsv', id, kind).then(function (r) { download(r.filename, r.csv); }).catch(fail);
+}
+
+// --------------------------------------------------------------- charts --
+function drawCharts(c) {
+  drawDaily(c.series);
+  var lb = $('#lb');
+  if (lb) {
+    var max = c.leaderboard.reduce(function (m, x) { return Math.max(m, x.total); }, 0) || 1;
+    lb.innerHTML = c.leaderboard.length ? c.leaderboard.slice(0, 12).map(function (x, i) {
+      return '<li><span class="rank">' + (i + 1) + '</span><div style="min-width:0"><div class="nm">@' + esc(x.username) + '</div><div class="bar"><i style="width:' + (x.total / max * 100) + '%"></i></div></div>' +
+        '<span class="num">' + x.total + ' <span class="muted small">(' + Math.round(x.rate * 100) + '%)</span></span></li>';
+    }).join('') : '<li class="muted">No active pages yet.</li>';
+  }
+}
+
+function drawDaily(series) {
+  var box = $('#chart'); if (!box) return;
+  var tbl = $('#ctable');
+  if (!series.length) { box.innerHTML = '<div class="empty small">Chart starts on the first campaign day.</div>'; if (tbl) tbl.innerHTML = ''; return; }
+  if (tbl) tbl.innerHTML = '<div style="max-height:240px;overflow:auto"><table class="t"><thead><tr><th>Date</th><th class="r">Posts</th><th class="r">Target</th></tr></thead><tbody>' +
+    series.slice().reverse().map(function (d) { return '<tr><td>' + fmtShort(d.date) + '</td><td class="r num">' + d.posts + '</td><td class="r num">' + d.expected + '</td></tr>'; }).join('') + '</tbody></table></div>';
+
+  var W = Math.max(280, box.clientWidth || 600), H = 220, m = { t: 16, r: 8, b: 24, l: 32 };
+  var iw = W - m.l - m.r, ih = H - m.t - m.b;
+  var maxV = Math.max(1, series.reduce(function (a, d) { return Math.max(a, d.posts, d.expected); }, 0));
+  var step = maxV <= 5 ? 1 : Math.ceil(maxV / 4 / 5) * 5 || 1;
+  var top = Math.ceil(maxV / step) * step;
+  var y = function (v) { return m.t + ih - v / top * ih; };
+  var bw = iw / series.length, gap = Math.min(2, bw * .2), barW = Math.max(1, bw - gap);
+  var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="Posts per day">';
+  for (var g = 0; g <= top; g += step) {
+    svg += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y(g) + '" y2="' + y(g) + '" stroke="var(--grid)"/>' +
+      '<text class="axis" x="' + (m.l - 6) + '" y="' + (y(g) + 4) + '" text-anchor="end">' + g + '</text>';
+  }
+  var every = Math.ceil(series.length / Math.max(2, Math.floor(iw / 56)));
+  series.forEach(function (d, i) {
+    var x = m.l + i * bw + gap / 2, h = d.posts ? Math.max(2, ih - (y(d.posts) - m.t)) : 0, yy = m.t + ih - h;
+    var r = Math.min(4, barW / 2, h);
+    if (h > 0) svg += '<path d="M' + x + ',' + (m.t + ih) + 'V' + (yy + r) + 'Q' + x + ',' + yy + ' ' + (x + r) + ',' + yy + 'H' + (x + barW - r) + 'Q' + (x + barW) + ',' + yy + ' ' + (x + barW) + ',' + (yy + r) + 'V' + (m.t + ih) + 'Z" fill="var(--series-1)"/>';
+    svg += '<rect data-i="' + i + '" x="' + (m.l + i * bw) + '" y="' + m.t + '" width="' + bw + '" height="' + ih + '" fill="transparent"/>';
+    if (i % every === 0) svg += '<text class="axis" x="' + (m.l + i * bw + bw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + fmtShort(d.date) + '</text>';
+  });
+  // Target reference line (step line so per-day changes show).
+  var exp = series[series.length - 1].expected;
+  svg += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y(exp) + '" y2="' + y(exp) + '" stroke="var(--ref)" stroke-width="1.5" stroke-dasharray="4 4" opacity=".7"/>' +
+    '<text class="axis" x="' + (W - m.r) + '" y="' + (y(exp) - 6) + '" text-anchor="end" style="fill:var(--text)">Target ' + exp + '/day</text>';
+  svg += '<line id="hl" x1="0" x2="0" y1="' + m.t + '" y2="' + (m.t + ih) + '" stroke="var(--text-3)" opacity="0"/></svg><div class="tip hidden" id="tip"></div>';
+  box.innerHTML = svg;
+  var tip = $('#tip', box), hl = $('#hl', box), svgEl = box.querySelector('svg');
+  svgEl.addEventListener('mousemove', function (e) {
+    var t = e.target.closest('rect[data-i]');
+    if (!t) { tip.classList.add('hidden'); hl.setAttribute('opacity', 0); return; }
+    var d = series[+t.dataset.i];
+    var scale = svgEl.getBoundingClientRect().width / W;
+    var cx = (+t.getAttribute('x') + bw / 2);
+    hl.setAttribute('x1', cx); hl.setAttribute('x2', cx); hl.setAttribute('opacity', .5);
+    tip.innerHTML = '<b>' + fmtShort(d.date) + '</b> · ' + d.posts + ' / ' + d.expected + ' posts';
+    tip.style.left = (cx * scale) + 'px';
+    tip.style.top = (Math.min(y(Math.max(d.posts, d.expected)), m.t + ih - 10) * scale) + 'px';
+    tip.classList.remove('hidden');
+  });
+  svgEl.addEventListener('mouseleave', function () { tip.classList.add('hidden'); hl.setAttribute('opacity', 0); });
+}
+var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { if (S.current) drawDaily(S.current.series); }, 150); });
+
+// --------------------------------------------------------------- admin --
+function settingsModal() {
+  modal('<h2>Admin settings</h2>' +
+    '<p class="muted" style="margin-top:0">Settings live in the <b>config</b> tab of the Google Sheet: admins, allowed domain, handler URL, platforms, username check, summary hour, CC and WhatsApp webhook.</p>' +
+    (S.boot.sheetUrl ? '<p><a href="' + esc(S.boot.sheetUrl) + '" target="_blank" rel="noopener">Open the Google Sheet ↗</a></p>' : '') +
+    '<h3 style="font-size:14px;margin:18px 0 6px">Daily summary</h3><p class="muted small" style="margin-top:0">Emails each campaign owner the pages that are behind (and posts to the WhatsApp webhook if set).</p>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="trg">Install / reset daily trigger</button><button class="btn" id="snd">Send summary now</button></div>' +
+    '<div class="foot"><button class="btn" data-close>Close</button></div>',
+    function (o) {
+      $('#trg', o).onclick = function () { api('apiInstallTrigger').then(function (h) { toast('Daily summary scheduled at ' + h + ':00 IST'); }).catch(fail); };
+      $('#snd', o).onclick = function () { api('apiSendSummaryNow').then(function (n) { toast('Sent to ' + plural(n, 'owner')); }).catch(fail); };
+    });
+}
+
+// ---------------------------------------------------------------- boot --
+api('apiBootstrap').then(function (b) {
+  S.boot = b;
+  $('#who').textContent = b.user + (b.isAdmin ? ' · admin' : '');
+  if (b.isAdmin) { $('#settingsBtn').classList.remove('hidden'); $('#settingsBtn').onclick = settingsModal; }
+  try { google.script.url.getLocation(function (l) { if (l.hash && /^c\//.test(l.hash)) S.route = '#/' + l.hash; route(); }); }
+  catch (e) { route(); }
+}).catch(function (e) { $('#view').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+</script>

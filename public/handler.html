@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232370cd%22/%3E%3Cpath d=%22M9 16.5l4.5 4.5L23 11.5%22 stroke=%22white%22 stroke-width=%223.2%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E"><title>Post tracker</title><script>
+/* Bridges google.script.run (Apps Script) to the Vercel API. */
+(function () {
+  window.google = window.google || {};
+  var skip = false;
+  function call(fn, args, ok, ko) {
+    fetch('/api/rpc', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fn: fn, args: args }) })
+      .then(function (r) { return r.json().catch(function () { return { error: 'Server error (' + r.status + ')' }; }).then(function (j) { return { s: r.status, j: j }; }); })
+      .then(function (x) {
+        if (x.s === 401 && window.__showLogin) { window.__showLogin(x.j.error); return; }
+        if (x.j.error) { if (ko) ko(new Error(x.j.error)); } else if (ok) ok(x.j.result);
+      })
+      .catch(function (e) { if (ko) ko(new Error('Network error, please retry. ' + (e && e.message || ''))); });
+  }
+  function runner(ok, ko) {
+    return new Proxy({}, { get: function (_, fn) {
+      if (fn === 'withSuccessHandler') return function (f) { return runner(f, ko); };
+      if (fn === 'withFailureHandler') return function (f) { return runner(ok, f); };
+      return function () { call(fn, [].slice.call(arguments), ok, ko); };
+    } });
+  }
+  function cur() { return location.hash.replace(/^#\/?/, ''); }
+  window.google.script = {
+    run: runner(null, null),
+    history: {
+      push: function (state, params, hash) { hash = hash || ''; if (hash !== cur()) { skip = true; location.hash = hash ? '/' + hash : ''; } },
+      setChangeHandler: function (cb) {
+        window.addEventListener('hashchange', function () { if (skip) { skip = false; return; } cb({ state: { r: '#/' + cur() } }); });
+      }
+    },
+    url: { getLocation: function (cb) { cb({ hash: cur(), parameter: {} }); } }
+  };
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f1f3f5; --border: #e3e6ea;
+  --text: #191919; --text-2: #5f6368; --text-3: #8a8f96;
+  --accent: #2370cd; --accent-ink: #ffffff; --accent-soft: #e6f0fc;
+  --good: #0a7d1e; --good-bg: #e3f6e6; --warn: #8a5a00; --warn-bg: #fff3d6;
+  --bad: #b42324; --bad-bg: #fde8e8; --bad-row: #fff6f6; --muted-bg: #eceef1;
+  --series-1: #257de0; --ref: #191919; --grid: #e9ebee;
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
+  --radius: 12px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #111213; --surface: #191919; --surface-2: #222324; --border: #2e3033;
+    --text: #efefef; --text-2: #a8abb0; --text-3: #7c8086;
+    --accent: #338ced; --accent-ink: #ffffff; --accent-soft: #1b2a3d;
+    --good: #4cd264; --good-bg: #14301a; --warn: #f2c14e; --warn-bg: #3a2e10;
+    --bad: #ff7a7a; --bad-bg: #3d1a1b; --bad-row: #231617; --muted-bg: #2a2c2f;
+    --series-1: #338ced; --ref: #efefef; --grid: #2a2c2f;
+    --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111213; --surface: #191919; --surface-2: #222324; --border: #2e3033;
+  --text: #efefef; --text-2: #a8abb0; --text-3: #7c8086;
+  --accent: #338ced; --accent-ink: #ffffff; --accent-soft: #1b2a3d;
+  --good: #4cd264; --good-bg: #14301a; --warn: #f2c14e; --warn-bg: #3a2e10;
+  --bad: #ff7a7a; --bad-bg: #3d1a1b; --bad-row: #231617; --muted-bg: #2a2c2f;
+  --series-1: #338ced; --ref: #efefef; --grid: #2a2c2f;
+  --shadow: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-text-size-adjust: 100%; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.muted { color: var(--text-2); }
+.small { font-size: 12px; }
+.num { font-variant-numeric: tabular-nums; }
+.hidden { display: none !important; }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); cursor: pointer; white-space: nowrap; font-weight: 500; }
+.btn:hover { background: var(--surface-2); }
+.btn:disabled { opacity: .55; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.danger { color: var(--bad); }
+.btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn.icon { width: 36px; padding: 0; justify-content: center; }
+.btn.ghost { border-color: transparent; background: transparent; }
+
+.input, select.input, textarea.input { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface); outline: none; }
+textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+label.field { display: block; margin-bottom: 12px; }
+label.field > span { display: block; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
+
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px;
+  font-weight: 600; white-space: nowrap; line-height: 20px; }
+.badge.good { background: var(--good-bg); color: var(--good); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
+.badge.bad { background: var(--bad-bg); color: var(--bad); }
+.badge.paused, .badge.neutral { background: var(--muted-bg); color: var(--text-2); }
+.badge.info { background: var(--accent-soft); color: var(--accent); }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+  padding: 10px 16px; border-radius: 10px; font-weight: 500; z-index: 100; max-width: 90vw; box-shadow: 0 6px 24px rgba(0,0,0,.2); }
+.toast.err { background: var(--bad); color: #fff; }
+.spinner { width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%;
+  animation: spin .8s linear infinite; display: inline-block; vertical-align: middle; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+
+<style>
+  body { min-height: 100vh; }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
+  .head { display: flex; align-items: center; gap: 12px; margin: 4px 0 16px; }
+  .avatar { width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 700;
+    font-size: 18px; color: #fff; background: linear-gradient(135deg, #f58529, #dd2a7b 50%, #8134af); }
+  .head h1 { font-size: 18px; margin: 0; line-height: 1.2; word-break: break-all; }
+  .head .muted { font-size: 13px; }
+  .hero { padding: 18px; display: flex; align-items: center; gap: 16px; }
+  .ring { width: 92px; height: 92px; flex: none; position: relative; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .lbl { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; line-height: 1.05; }
+  .ring .big { font-size: 26px; font-weight: 700; }
+  .ring .of { font-size: 12px; color: var(--text-2); }
+  .hero h2 { margin: 0 0 6px; font-size: 20px; }
+  .hero .sub { font-size: 13px; color: var(--text-2); margin-top: 8px; }
+  .status { font-size: 14px; padding: 4px 12px; }
+  .form { margin-top: 14px; padding: 16px; }
+  .form .input { height: 48px; font-size: 16px; }
+  .row { display: flex; gap: 8px; }
+  .submit { width: 100%; height: 48px; font-size: 16px; margin-top: 10px; justify-content: center; }
+  .msg { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
+  .msg.ok { background: var(--good-bg); color: var(--good); }
+  .msg.err { background: var(--bad-bg); color: var(--bad); }
+  .recent { margin-top: 14px; }
+  .recent h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin: 0; padding: 14px 16px 6px; }
+  .recent ul { list-style: none; margin: 0; padding: 0 0 6px; }
+  .recent li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: 14px; }
+  .recent li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .recent li .t { color: var(--text-2); white-space: nowrap; font-size: 13px; }
+  .center { text-align: center; padding: 60px 20px; }
+  .foot { text-align: center; color: var(--text-3); font-size: 12px; margin-top: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="loading" class="center"><span class="spinner"></span></div>
+  <div id="error" class="center hidden"><div style="font-size:40px">🔗</div><h2 style="margin:8px 0">Link not valid</h2><p class="muted" id="errorText"></p></div>
+  <div id="app" class="hidden">
+    <div class="head">
+      <div class="avatar" id="avatar"></div>
+      <div style="min-width:0">
+        <h1 id="username"></h1>
+        <div class="muted" id="campaign"></div>
+      </div>
+    </div>
+
+    <div class="card hero">
+      <div class="ring" aria-hidden="true">
+        <svg width="92" height="92" viewBox="0 0 92 92">
+          <circle cx="46" cy="46" r="40" fill="none" stroke="var(--muted-bg)" stroke-width="9"/>
+          <circle id="arc" cx="46" cy="46" r="40" fill="none" stroke="var(--good)" stroke-width="9" stroke-linecap="round"
+            stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition:stroke-dashoffset .5s"/>
+        </svg>
+        <div class="lbl"><div><div class="big num" id="todayBig"></div><div class="of" id="todayOf"></div></div></div>
+      </div>
+      <div style="min-width:0">
+        <h2 id="todayTitle"></h2>
+        <span class="badge status" id="status"></span>
+        <div class="sub" id="totals"></div>
+      </div>
+    </div>
+
+    <form class="card form" id="form" autocomplete="off">
+      <label for="url" style="font-weight:600;display:block;margin-bottom:8px">Instagram post link</label>
+      <div class="row">
+        <input class="input" id="url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" required>
+        <button type="button" class="btn icon hidden" id="paste" title="Paste" style="height:48px;width:48px">📋</button>
+      </div>
+      <button class="btn primary submit" id="submit" type="submit">Submit post</button>
+      <div id="msg" class="msg hidden" role="status"></div>
+    </form>
+
+    <div class="card recent">
+      <h3>Last 10 submissions</h3>
+      <ul id="recent"></ul>
+    </div>
+    <div class="foot">Times are India time (IST). Post on Instagram first, then paste the link here.</div>
+  </div>
+</div>
+
+<script>
+var TOKEN = (new URLSearchParams(location.search).get('t') || '').toLowerCase().replace(/[^a-f0-9]/g, '');
+var busy = false;
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function fmtTime(ts, today) {
+  if (!ts) return '';
+  var d = ts.slice(0, 10), t = ts.slice(11, 16);
+  if (d === today) return 'Today ' + t;
+  var y = new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
+  if (d === y) return 'Yesterday ' + t;
+  var dt = new Date(d + 'T00:00:00Z');
+  return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) + ' ' + t;
+}
+
+function render(s) {
+  $('loading').classList.add('hidden');
+  if (!s.ok) {
+    $('error').classList.remove('hidden'); $('app').classList.add('hidden');
+    $('errorText').textContent = s.error; return;
+  }
+  $('app').classList.remove('hidden');
+  var st = s.stats;
+  $('avatar').textContent = (s.username[0] || '?').toUpperCase();
+  $('username').textContent = '@' + s.username;
+  $('campaign').textContent = s.campaign + ' · ' + s.platform;
+
+  var target = st.todayTarget, done = st.todayCount;
+  var arc = $('arc');
+  if (st.state === 'active') {
+    $('todayBig').textContent = done + '/' + target;
+    $('todayOf').textContent = 'today';
+    $('todayTitle').textContent = done >= target ? 'Today done 🎉' : 'Today ' + done + '/' + target + ' posted';
+    var frac = target ? Math.min(1, done / target) : 0;
+    arc.style.strokeDashoffset = String(251.3 * (1 - frac));
+  } else {
+    $('todayBig').textContent = st.total;
+    $('todayOf').textContent = 'posts';
+    $('todayTitle').textContent = st.state === 'upcoming' ? 'Starts ' + s.start : 'Campaign ended';
+    arc.style.strokeDashoffset = String(st.state === 'upcoming' ? 251.3 : 251.3 * (1 - Math.min(1, st.expected ? st.total / st.expected : 1)));
+  }
+  arc.style.stroke = st.tone === 'bad' ? 'var(--bad)' : (st.tone === 'warn' ? 'var(--warn)' : 'var(--good)');
+
+  var badge = $('status');
+  if (st.paused) { badge.className = 'badge status paused'; badge.textContent = '⏸ Paused'; }
+  else if (st.state === 'upcoming') { badge.className = 'badge status neutral'; badge.textContent = 'Not started'; }
+  else if (st.behind === 0) { badge.className = 'badge status good'; badge.textContent = '✓ On track'; }
+  else if (st.missed === 0) { badge.className = 'badge status warn'; badge.textContent = st.behind + ' more today'; }
+  else { badge.className = 'badge status bad'; badge.textContent = '✕ ' + st.behind + ' post' + (st.behind === 1 ? '' : 's') + ' behind'; }
+
+  var t = 'Total ' + st.total + ' / ' + st.expected + ' expected';
+  if (st.missed > 0 && st.state === 'active') t += ' · ' + st.missed + ' missed on earlier days';
+  t += ' · Target ' + st.target + '/day';
+  $('totals').textContent = t;
+
+  var closed = st.state !== 'active' || st.paused;
+  $('url').disabled = closed; $('submit').disabled = closed;
+
+  $('recent').innerHTML = s.recent.length ? s.recent.map(function (r) {
+    var short = r.url.replace(/^https:\/\/www\.instagram\.com/, '');
+    return '<li><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(short) + '</a><span class="t">' + esc(fmtTime(r.at, s.today)) + '</span></li>';
+  }).join('') : '<li class="muted">No posts yet.</li>';
+}
+
+function showMsg(ok, text) {
+  var m = $('msg');
+  m.className = 'msg ' + (ok ? 'ok' : 'err');
+  m.textContent = text;
+}
+
+function load() {
+  if (!TOKEN) return render({ ok: false, error: 'This link is incomplete. Ask your campaign manager for your page link.' });
+  google.script.run.withSuccessHandler(render).withFailureHandler(function (e) {
+    render({ ok: false, error: 'Could not load: ' + (e && e.message || e) });
+  }).apiHandlerGet(TOKEN);
+}
+
+$('form').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  if (busy) return;
+  var url = $('url').value.trim();
+  if (!/instagram\.com\//i.test(url)) { showMsg(false, 'That is not an instagram.com link.'); return; }
+  busy = true; $('submit').disabled = true; $('submit').innerHTML = '<span class="spinner"></span> Saving…';
+  google.script.run.withSuccessHandler(function (s) {
+    busy = false; $('submit').textContent = 'Submit post';
+    render(s);
+    if (s.submit) {
+      showMsg(s.submit.ok, s.submit.ok ? '✓ ' + s.submit.message : s.submit.error);
+      if (s.submit.ok) $('url').value = '';
+    }
+  }).withFailureHandler(function (e) {
+    busy = false; $('submit').disabled = false; $('submit').textContent = 'Submit post';
+    showMsg(false, 'Could not save, please try again. ' + (e && e.message || ''));
+  }).apiHandlerSubmit(TOKEN, url);
+});
+
+if (navigator.clipboard && navigator.clipboard.readText) {
+  $('paste').classList.remove('hidden');
+  $('paste').addEventListener('click', function () {
+    navigator.clipboard.readText().then(function (t) { $('url').value = t.trim(); $('url').focus(); })
+      .catch(function () { $('paste').classList.add('hidden'); $('url').focus(); });
+  });
+}
+load();
+</script>
+</body>
+</html>

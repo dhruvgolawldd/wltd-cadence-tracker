@@ -1,0 +1,228 @@
+/* Run: node dev/test.js — unit + end-to-end tests of the Apps Script code against the in-memory mock. */
+const assert = require('assert');
+const { createApp } = require('./gas-mock');
+
+let passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('  ✓ ' + name); }
+  catch (e) { console.error('  ✗ ' + name + '\n    ' + (e.stack || e).split('\n').slice(0, 4).join('\n    ')); process.exitCode = 1; }
+}
+
+const { ctx } = createApp();
+console.log('Cadence maths');
+const camp = { start: '2026-12-01', end: '2026-12-10', target_per_day: 3 };
+const posts = (dates) => dates.map((d, i) => ({ date: d, submitted_at: d + ' 10:00:0' + (i % 10) }));
+
+test('expected = target x days inclusive, before end', () => {
+  const s = ctx.cad_computePage({ status: 'active' }, camp, [], '2026-12-05');
+  assert.strictEqual(s.days, 5); assert.strictEqual(s.expected, 15); assert.strictEqual(s.behind, 15);
+});
+test('expected caps at end date', () => {
+  const s = ctx.cad_computePage({}, camp, [], '2026-12-25');
+  assert.strictEqual(s.days, 10); assert.strictEqual(s.expected, 30); assert.strictEqual(s.state, 'completed');
+  assert.strictEqual(s.todayTarget, 0);
+});
+test('before start: nothing expected', () => {
+  const s = ctx.cad_computePage({}, camp, [], '2026-11-30');
+  assert.strictEqual(s.expected, 0); assert.strictEqual(s.behind, 0); assert.strictEqual(s.state, 'upcoming');
+});
+test('override target wins', () => {
+  const s = ctx.cad_computePage({ target_override: '4' }, camp, [], '2026-12-02');
+  assert.strictEqual(s.expected, 8);
+});
+test('today progress separate from backlog', () => {
+  // Days 1-2 complete (6), today (day 3) 1 of 3.
+  const p = posts(['2026-12-01', '2026-12-01', '2026-12-01', '2026-12-02', '2026-12-02', '2026-12-02', '2026-12-03']);
+  const s = ctx.cad_computePage({}, camp, p, '2026-12-03');
+  assert.strictEqual(s.todayCount, 1); assert.strictEqual(s.behind, 2); assert.strictEqual(s.missed, 0); assert.strictEqual(s.tone, 'warn');
+});
+test('missed earlier days are red', () => {
+  const p = posts(['2026-12-01', '2026-12-03', '2026-12-03', '2026-12-03']);
+  const s = ctx.cad_computePage({}, camp, p, '2026-12-03');
+  assert.strictEqual(s.behind, 5); assert.strictEqual(s.todayLeft, 0); assert.strictEqual(s.missed, 5); assert.strictEqual(s.tone, 'bad');
+});
+test('posts outside the range do not count', () => {
+  const p = posts(['2026-11-30', '2026-12-01', '2026-12-11']);
+  const s = ctx.cad_computePage({}, camp, p, '2026-12-20');
+  assert.strictEqual(s.total, 1);
+});
+test('campaign summary: met only if every active page met; paused ignored', () => {
+  const ok = { page: { status: 'active' }, stats: ctx.cad_computePage({}, camp, posts(Array(6).fill('2026-12-01')), '2026-12-02') };
+  const paused = { page: { status: 'paused' }, stats: ctx.cad_computePage({ status: 'paused' }, camp, [], '2026-12-02') };
+  let s = ctx.cad_summarizeCampaign(camp, [ok, paused], '2026-12-02');
+  assert.strictEqual(s.cadenceMet, true); assert.strictEqual(s.pagesTotal, 1); assert.strictEqual(s.pagesPaused, 1);
+  const bad = { page: {}, stats: ctx.cad_computePage({}, camp, [], '2026-12-02') };
+  s = ctx.cad_summarizeCampaign(camp, [ok, bad], '2026-12-02');
+  assert.strictEqual(s.cadenceMet, false); assert.strictEqual(s.pagesBehind, 1); assert.strictEqual(s.expectedPosts, 12);
+});
+test('daily series spans start..min(today,end)', () => {
+  const s = ctx.cad_dailySeries(camp, [{ page: { status: 'active' }, posts: posts(['2026-12-02']) }], '2026-12-03');
+  assert.strictEqual(JSON.stringify(s.map((d) => d.posts)), '[0,1,0]'); assert.strictEqual(s[0].expected, 3);
+});
+test('page added mid-campaign counts from its own start', () => {
+  const s = ctx.cad_computePage({ start: '2026-12-04' }, camp, posts(['2026-12-02', '2026-12-04']), '2026-12-05');
+  assert.strictEqual(s.days, 2); assert.strictEqual(s.expected, 6); assert.strictEqual(s.total, 1);
+  const before = ctx.cad_computePage({ start: '2026-12-08' }, camp, [], '2026-12-05');
+  assert.strictEqual(before.expected, 0); assert.strictEqual(before.todayTarget, 0); assert.strictEqual(before.tone, 'good');
+  const ser = ctx.cad_dailySeries(camp, [{ page: {}, posts: [] }, { page: { start: '2026-12-02' }, posts: [] }], '2026-12-02');
+  assert.strictEqual(JSON.stringify(ser.map((d) => d.expected)), '[3,6]');
+});
+test('month / year boundaries', () => {
+  const c = { start: '2026-12-30', end: '2027-01-02', target_per_day: 2 };
+  assert.strictEqual(ctx.cad_computePage({}, c, [], '2027-01-05').expected, 8);
+});
+
+console.log('Instagram links');
+test('accepts reels, posts, tracking params, no scheme, username paths', () => {
+  const a = ctx.ig_parsePostUrl('https://www.instagram.com/reel/C9xYz12AbcD/?igsh=MTc4MmM1YmI2Ng==');
+  assert.ok(a.ok); assert.strictEqual(a.url, 'https://www.instagram.com/reel/C9xYz12AbcD/');
+  assert.ok(ctx.ig_parsePostUrl('instagram.com/p/C9xYz12AbcD').ok);
+  assert.strictEqual(ctx.ig_parsePostUrl('https://m.instagram.com/reels/C9xYz12AbcD').url, 'https://www.instagram.com/reel/C9xYz12AbcD/');
+  assert.strictEqual(ctx.ig_parsePostUrl('https://www.instagram.com/some.user/reel/C9xYz12AbcD/').username, 'some.user');
+});
+test('rejects non-instagram and profile links', () => {
+  assert.ok(!ctx.ig_parsePostUrl('https://evil.com/instagram.com/p/abcdef').ok);
+  assert.ok(!ctx.ig_parsePostUrl('https://www.instagram.com/some.user/').ok);
+  assert.ok(!ctx.ig_parsePostUrl('https://instagram.com.evil.io/p/abcdef').ok);
+  assert.ok(!ctx.ig_parsePostUrl('').ok);
+});
+test('profile parsing', () => {
+  assert.strictEqual(ctx.ig_parseProfile('@Show.FanClub').username, 'show.fanclub');
+  assert.strictEqual(ctx.ig_parseProfile('https://www.instagram.com/series.memes/?hl=en').username, 'series.memes');
+  assert.ok(!ctx.ig_parseProfile('not a user!').ok);
+});
+
+console.log('End to end (mock Sheets)');
+const app = createApp({ now: '2026-12-03 11:00:00' });
+const A = app.ctx;
+let cid, pages;
+test('create campaign and pages', () => {
+  cid = A.apiSaveCampaign({ name: 'Test Show', platform: 'Netflix', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const r = A.apiAddPages(cid, '@alpha.page\nhttps://www.instagram.com/beta_page/\ngamma 2\n@alpha.page\nhttps://www.instagram.com/p/ABCDEF123/');
+  assert.strictEqual(JSON.stringify(r.added), JSON.stringify(['@alpha.page', '@beta_page', '@gamma']));
+  assert.strictEqual(r.errors.length, 2);
+  pages = A.apiGetCampaign(cid).pages;
+  assert.strictEqual(pages.length, 3);
+  pages.forEach((p) => assert.match(p.link, /\?t=[a-f0-9]{32}$/));
+});
+test('apiAddPages with a count-from date', () => {
+  const r = A.apiAddPages(cid, 'late.joiner', '', '2026-12-03');
+  const p = A.apiGetCampaign(cid).pages.find((x) => x.username === 'late.joiner');
+  assert.strictEqual(p.start, '2026-12-03'); assert.strictEqual(p.stats.expected, 3); assert.strictEqual(p.stats.missed, 0);
+  A.apiRemovePage(p.id, true);
+});
+test('validation of campaign input', () => {
+  assert.throws(() => A.apiSaveCampaign({ name: 'x', target_per_day: 3, start: '2026-12-05', end: '2026-12-01', owner: 'a@b.co' }), /before start/);
+  assert.throws(() => A.apiSaveCampaign({ name: '', target_per_day: 3, start: '2026-12-01', end: '2026-12-05', owner: 'a@b.co' }), /name/);
+});
+const tok = (u) => pages.find((p) => p.username === u).link.split('t=')[1];
+test('handler submit: validation, duplicates, username check', () => {
+  const t = tok('alpha.page');
+  let s = A.apiHandlerSubmit(t, 'https://www.instagram.com/reel/AAAAA11111/?igsh=x');
+  assert.ok(s.submit.ok, s.submit.error); assert.strictEqual(s.stats.todayCount, 1);
+  s = A.apiHandlerSubmit(t, 'https://www.instagram.com/reel/AAAAA11111/');
+  assert.ok(!s.submit.ok); assert.match(s.submit.error, /Already submitted/);
+  s = A.apiHandlerSubmit(tok('beta_page'), 'https://www.instagram.com/p/AAAAA11111/');
+  assert.match(s.submit.error, /another page/);
+  s = A.apiHandlerSubmit(t, 'https://www.youtube.com/watch?v=1');
+  assert.match(s.submit.error, /not an instagram/);
+  s = A.apiHandlerSubmit(t, 'https://www.instagram.com/beta_page/reel/BBBBB22222/');
+  assert.match(s.submit.error, /@beta_page/);
+  s = A.apiHandlerSubmit(t, 'https://www.instagram.com/alpha.page/reel/BBBBB22222/');
+  assert.ok(s.submit.ok);
+  assert.strictEqual(s.recent.length, 2); assert.strictEqual(s.recent[0].url, 'https://www.instagram.com/reel/BBBBB22222/');
+  // Days 1..3 x 3 = 9 expected, 2 posted
+  assert.strictEqual(s.stats.expected, 9); assert.strictEqual(s.stats.behind, 7); assert.strictEqual(s.stats.missed, 6);
+});
+test('bad / old tokens are refused', () => {
+  assert.ok(!A.apiHandlerGet('nope').ok);
+  assert.ok(!A.apiHandlerGet('0'.repeat(32)).ok);
+  const pid = pages.find((p) => p.username === 'gamma').id;
+  const old = tok('gamma');
+  const link = A.apiRegenerateLink(pid);
+  assert.ok(!A.apiHandlerGet(old).ok);
+  assert.ok(A.apiHandlerGet(link.split('t=')[1]).ok);
+  pages = A.apiGetCampaign(cid).pages;
+});
+test('paused pages cannot submit and are excluded from cadence', () => {
+  const p = pages.find((x) => x.username === 'gamma');
+  A.apiUpdatePage(p.id, { status: 'paused' });
+  const s = A.apiHandlerSubmit(tok('gamma'), 'https://www.instagram.com/reel/CCCCC33333/');
+  assert.match(s.submit.error, /paused/);
+  const c = A.apiGetCampaign(cid);
+  assert.strictEqual(c.summary.pagesTotal, 2); assert.strictEqual(c.summary.pagesPaused, 1);
+  assert.strictEqual(c.pages[c.pages.length - 1].username, 'gamma', 'paused sorted last');
+});
+test('behind pages sort first; cadence met when every page is caught up', () => {
+  let c = A.apiGetCampaign(cid);
+  assert.strictEqual(c.pages[0].username, 'beta_page');
+  // Manager back-fills beta & alpha for earlier days.
+  const ids = Object.fromEntries(c.pages.map((p) => [p.username, p.id]));
+  let n = 0;
+  for (const [u, need] of [['beta_page', 9], ['alpha.page', 7]]) {
+    for (let i = 0; i < need; i++) {
+      const day = ['2026-12-01', '2026-12-02', '2026-12-03'][i % 3];
+      const r = A.apiAddPostManual(ids[u], 'https://www.instagram.com/reel/FILL' + String(n++).padStart(6, '0') + '/', day);
+      assert.ok(r.ok, r.error);
+    }
+  }
+  c = A.apiGetCampaign(cid);
+  assert.strictEqual(c.summary.cadenceMet, true, JSON.stringify(c.summary));
+  assert.strictEqual(c.series.length, 3);
+  assert.strictEqual(c.leaderboard[0].total, 9);
+});
+test('manual add rejects future and pre-start dates', () => {
+  const id = A.apiGetCampaign(cid).pages[0].id;
+  assert.match(A.apiAddPostManual(id, 'https://www.instagram.com/reel/ZZZZZ99999/', '2026-12-04').error, /future/);
+  assert.match(A.apiAddPostManual(id, 'https://www.instagram.com/reel/ZZZZZ99999/', '2026-11-01').error, /starts/);
+});
+test('CSV export', () => {
+  const r = A.apiExportCsv(cid, 'summary');
+  assert.match(r.filename, /^Test-Show-report-2026-12-03\.csv$/);
+  assert.match(r.csv, /alpha\.page/); assert.match(r.csv, /cadence met/);
+  const p = A.apiExportCsv(cid, 'posts');
+  assert.strictEqual(p.csv.split('\r\n').length, 1 + 18);
+});
+test('access control: other managers cannot see; anonymous cannot call manager APIs', () => {
+  app.state.user = 'other@wltd.in';
+  assert.strictEqual(A.apiListCampaigns().length, 0);
+  assert.throws(() => A.apiGetCampaign(cid), /not yours/);
+  app.state.user = '';
+  assert.throws(() => A.apiListCampaigns(), /sign in/);
+  assert.ok(A.apiHandlerGet(tok('alpha.page')).ok, 'handlers still work anonymously');
+  app.state.user = 'owner@wltd.in';
+});
+test('allowed_domain blocks outside accounts', () => {
+  const sh = app.ss.getSheetByName('config');
+  const row = sh.data.findIndex((l) => l[0] === 'allowed_domain');
+  sh.data[row][1] = 'wltd.in';
+  app.state.user = 'someone@gmail.com';
+  assert.throws(() => A.apiBootstrap(), /sign in/);
+  app.state.user = 'owner@wltd.in';
+  assert.ok(A.apiBootstrap().isAdmin);
+});
+test('daily summary emails owners of active campaigns', () => {
+  app.state.now = '2026-12-04 21:00:00';
+  const n = A.sendDailySummary();
+  assert.strictEqual(n, 1);
+  assert.match(app.state.mail[0].subject, /2 pages behind/);
+  assert.strictEqual(A.installDailyTrigger(), 21);
+  assert.strictEqual(app.state.triggers.length, 1);
+  A.installDailyTrigger();
+  assert.strictEqual(app.state.triggers.length, 1, 'trigger replaced, not duplicated');
+});
+test('delete campaign cascades', () => {
+  A.apiDeleteCampaign(cid);
+  assert.strictEqual(A.db_all_('pages').length, 0);
+  assert.strictEqual(A.db_all_('posts').length, 0);
+});
+test('Sheets dates converted to Date objects are normalised', () => {
+  const b = createApp({ now: '2026-12-03 11:00:00' });
+  const id = b.ctx.apiSaveCampaign({ name: 'D', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const sh = b.ss.getSheetByName('campaigns');
+  sh.data[1][4] = new Date('2026-11-30T18:30:00Z'); // = 2026-12-01 00:00 IST, as Sheets would return it
+  b.ctx.db_resetCache_();
+  assert.strictEqual(b.ctx.apiGetCampaign(id).start, '2026-12-01');
+});
+
+console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
