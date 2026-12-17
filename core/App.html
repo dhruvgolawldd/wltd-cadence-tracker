@@ -334,7 +334,8 @@ function renderCampaign(c) {
     openMenu(e.currentTarget, [
       { label: c.isOwner ? 'Edit campaign / admins' : 'Edit campaign', run: function () { campaignForm(c); } },
       { label: 'Download plain CSV: campaign summary', run: function () { exportCsv(c.id, 'summary'); } },
-      { label: 'Download plain CSV: all posts', run: function () { exportCsv(c.id, 'posts'); } },
+      { label: 'Download all posts: plain spreadsheet, a tab per page', run: function () { exportXlsx(c.id, true); } },
+      { label: 'Download all posts: single CSV file', run: function () { exportCsv(c.id, 'posts'); } },
       { label: 'Copy all handler links', run: function () { copyText(c.pages.map(function (p) { return '@' + p.username + (p.handler_name ? ' (' + p.handler_name + ')' : '') + ': ' + p.link; }).join('\n')); } },
       !c.isOwner ? null : { label: 'Delete campaign', danger: true, run: function () {
         confirmBox('Delete campaign?', 'This deletes <b>' + esc(c.name) + '</b>, its ' + plural(c.pages.length, 'page') + ' and every submitted post from the Sheet. This cannot be undone. Export a report first if you need one.', 'Delete', true).then(function (ok) {
@@ -710,9 +711,9 @@ function exportCsv(id, kind) {
   api('apiExportCsv', id, kind).then(function (r) { download(r.filename, r.csv); }).catch(fail);
 }
 
-function exportXlsx(id) {
-  toast('Preparing Excel report…');
-  api('apiExportXlsx', id).then(function (r) {
+function exportXlsx(id, plain) {
+  toast(plain ? 'Preparing spreadsheet…' : 'Preparing Excel report…');
+  api('apiExportXlsx', id, plain ? 'plain' : '').then(function (r) {
     var bin = atob(r.base64), bytes = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     var a = document.createElement('a');

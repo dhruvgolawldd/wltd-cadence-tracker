@@ -183,6 +183,14 @@ test('Excel export: summary, all posts and a formatted tab per page; platforms r
   assert.ok(vals.some((v) => v.includes('/reel/XLSX111/') && v.includes('To review')), JSON.stringify(vals));
   assert.ok(vals.some((v) => v.includes('/p/XLSX222/') && v.includes('Approved')));
   assert.strictEqual(one.views[0].state, 'frozen');
+  const plainR = await call('apiExportXlsx', [id, 'plain'], boss);
+  assert.match(plainR.body.result.filename, /-all-posts-plain-/);
+  const pw = new ExcelJS.Workbook();
+  await pw.xlsx.load(Buffer.from(plainR.body.result.base64, 'base64'));
+  assert.deepStrictEqual(pw.worksheets.map((w) => w.name), ['All posts', '@page.two', '@page.one']);
+  assert.deepStrictEqual(pw.getWorksheet('@page.one').getRow(1).values.slice(1), ['campaign', 'platform', 'page', 'handler', 'date', 'time_ist', 'post_url', 'type', 'review', 'rejection_reason']);
+  assert.strictEqual(pw.getWorksheet('@page.one').rowCount, 3);
+  assert.strictEqual(pw.getWorksheet('All posts').rowCount, 3);
   // Other people's campaigns stay private.
   const outsider = {};
   const code = (await call('apiAccountAdminData', [], boss)).body.result.teamCode;
