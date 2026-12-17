@@ -11,15 +11,15 @@
   .who h1 { font-size: 24px; line-height: 1.2; margin: 0; letter-spacing: -.01em; word-break: break-all; }
   .who h1 a { color: inherit; text-decoration: none; }
   .who p { margin: 4px 0 0; font-size: 14px; color: var(--text-2); }
-  .prog { margin: 28px 0 0; }
-  .prog .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .prog .big { font-size: 17px; font-weight: 600; }
-  .prog .big b { font-size: 28px; font-weight: 800; letter-spacing: -.02em; margin-right: 2px; }
-  .state { font-size: 14px; font-weight: 600; white-space: nowrap; }
-  .state.good { color: var(--good); } .state.warn { color: var(--warn); } .state.bad { color: var(--bad); } .state.muted { color: var(--text-2); }
-  .bar { height: 6px; border-radius: 3px; background: var(--muted-bg); margin: 12px 0 10px; overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--good); transition: width .4s; }
-  .prog .sub { font-size: 13.5px; color: var(--text-2); }
+  .hero { margin-top: 24px; padding: 18px; display: flex; align-items: center; gap: 16px; }
+  .ring { width: 92px; height: 92px; flex: none; position: relative; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .lbl { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; line-height: 1.05; }
+  .ring .big { font-size: 26px; font-weight: 700; }
+  .ring .of { font-size: 12px; color: var(--text-2); }
+  .hero h2 { margin: 0 0 6px; font-size: 20px; }
+  .hero .sub { font-size: 13px; color: var(--text-2); margin-top: 8px; }
+  .status { font-size: 14px; padding: 4px 12px; }
   .form { margin-top: 28px; }
   .row { display: flex; gap: 8px; align-items: flex-start; }
   textarea#url { resize: none; overflow: hidden; min-height: 52px; padding: 15px 14px; line-height: 1.35; font-size: 16px; border-radius: 12px; }
@@ -39,10 +39,16 @@
   .msg ul { margin: 6px 0 0; padding: 0; list-style: none; }
   .msg li { display: flex; gap: 6px; padding: 3px 0; font-size: 13px; overflow-wrap: anywhere; }
   .msg li.bad { color: var(--bad); }
-  .mine { margin-top: 40px; }
-  .mine-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .mine-h h3 { margin: 0; font-size: 17px; }
-  .mine-h span { font-size: 13px; color: var(--text-3); }
+  .mine { margin-top: 28px; }
+  .mine { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .mine-h { width: 100%; display: flex; align-items: center; gap: 10px; padding: 16px 18px; margin: 0; background: none; color: var(--text);
+    border: 0; font: inherit; cursor: pointer; text-align: left; }
+  .mine-h .mt { flex: 1; font-size: 16px; font-weight: 700; }
+  .mine-h .mc { font-size: 13.5px; color: var(--text-2); }
+  .mine-h .chev { font-size: 22px; line-height: 1; color: var(--text-3); transition: transform .2s; }
+  .mine-h[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  #mineBody { padding: 0 18px 16px; }
+  #mineBody .tabs { margin-top: 0; }
   .tabs { display: flex; gap: 18px; margin: 12px 0 4px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
   .tab { flex: none; background: none; border: 0; padding: 8px 0 10px; margin-bottom: -1px; font: inherit; font-size: 14px; color: var(--text-2);
@@ -86,10 +92,20 @@
       <p id="campaign"></p>
     </div>
 
-    <div class="prog">
-      <div class="top"><div class="big" id="today"></div><div class="state" id="status"></div></div>
-      <div class="bar"><i id="barFill"></i></div>
-      <div class="sub" id="totals"></div>
+    <div class="card hero">
+      <div class="ring" aria-hidden="true">
+        <svg width="92" height="92" viewBox="0 0 92 92">
+          <circle cx="46" cy="46" r="40" fill="none" stroke="var(--muted-bg)" stroke-width="9"/>
+          <circle id="arc" cx="46" cy="46" r="40" fill="none" stroke="var(--good)" stroke-width="9" stroke-linecap="round"
+            stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition:stroke-dashoffset .5s"/>
+        </svg>
+        <div class="lbl"><div><div class="big num" id="todayBig"></div><div class="of" id="todayOf"></div></div></div>
+      </div>
+      <div style="min-width:0">
+        <h2 id="todayTitle"></h2>
+        <span class="badge status" id="status"></span>
+        <div class="sub" id="totals"></div>
+      </div>
     </div>
 
     <form class="form" id="form" autocomplete="off">
@@ -113,10 +129,14 @@
     </form>
 
     <section class="mine">
-      <div class="mine-h"><h3>Your posts</h3><span id="mineCount"></span></div>
-      <div class="tabs" id="chips" role="tablist"></div>
-      <div id="days"></div>
-      <button class="btn more hidden" id="more" type="button">Show earlier days</button>
+      <button type="button" class="mine-h" id="mineToggle" aria-expanded="false" aria-controls="mineBody">
+        <span class="mt">Your posts</span><span class="mc" id="mineCount"></span><span class="chev" aria-hidden="true">›</span>
+      </button>
+      <div id="mineBody" class="hidden">
+        <div class="tabs" id="chips" role="tablist"></div>
+        <div id="days"></div>
+        <button class="btn more hidden" id="more" type="button">Show earlier days</button>
+      </div>
     </section>
     <div class="foot">Times are in IST</div>
   </div>
@@ -151,27 +171,32 @@ function render(s) {
   $('username').href = s.profile_url || ('https://www.instagram.com/' + s.username + '/');
   $('campaign').textContent = (s.handler_name ? 'Hi ' + s.handler_name.split(' ')[0] + ' · ' : '') + s.campaign + ' · ' + s.platform;
 
-  var target = st.todayTarget, done = st.todayCount, frac;
-  if (st.state === 'active' && !st.paused) {
-    $('today').innerHTML = done >= target ? '<b>' + done + '</b> posted today ✓' : '<b>' + done + '</b> of ' + target + ' posted today';
-    frac = target ? done / target : 0;
+  var target = st.todayTarget, done = st.todayCount;
+  var arc = $('arc');
+  if (st.state === 'active') {
+    $('todayBig').textContent = done + '/' + target;
+    $('todayOf').textContent = 'today';
+    $('todayTitle').textContent = done >= target ? 'Today done 🎉' : 'Today ' + done + '/' + target + ' posted';
+    var frac = target ? Math.min(1, done / target) : 0;
+    arc.style.strokeDashoffset = String(251.3 * (1 - frac));
   } else {
-    $('today').innerHTML = '<b>' + st.total + '</b> post' + (st.total === 1 ? '' : 's');
-    frac = st.expected ? st.total / st.expected : 0;
+    $('todayBig').textContent = st.total;
+    $('todayOf').textContent = 'posts';
+    $('todayTitle').textContent = st.state === 'upcoming' ? 'Starts ' + s.start : 'Campaign ended';
+    arc.style.strokeDashoffset = String(st.state === 'upcoming' ? 251.3 : 251.3 * (1 - Math.min(1, st.expected ? st.total / st.expected : 1)));
   }
-  $('barFill').style.width = Math.round(Math.min(1, frac) * 100) + '%';
-  $('barFill').style.background = st.tone === 'bad' ? 'var(--bad)' : (st.tone === 'warn' && !(done >= target) ? 'var(--warn)' : 'var(--good)');
+  arc.style.stroke = st.tone === 'bad' ? 'var(--bad)' : (st.tone === 'warn' ? 'var(--warn)' : 'var(--good)');
 
-  var stt = $('status'), plural = function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); };
-  if (st.paused) { stt.className = 'state muted'; stt.textContent = 'Paused'; }
-  else if (st.state === 'upcoming') { stt.className = 'state muted'; stt.textContent = 'Starts ' + fmtD(s.start); }
-  else if (st.state !== 'active') { stt.className = 'state muted'; stt.textContent = 'Campaign ended'; }
-  else if (st.behind === 0) { stt.className = 'state good'; stt.textContent = 'On track'; }
-  else if (st.missed === 0) { stt.className = 'state warn'; stt.textContent = st.todayLeft + ' to go today'; }
-  else { stt.className = 'state bad'; stt.textContent = st.behind + ' behind'; }
+  var badge = $('status');
+  if (st.paused) { badge.className = 'badge status paused'; badge.textContent = '⏸ Paused'; }
+  else if (st.state === 'upcoming') { badge.className = 'badge status neutral'; badge.textContent = 'Not started'; }
+  else if (st.behind === 0) { badge.className = 'badge status good'; badge.textContent = '✓ On track'; }
+  else if (st.missed === 0) { badge.className = 'badge status warn'; badge.textContent = st.behind + ' more today'; }
+  else { badge.className = 'badge status bad'; badge.textContent = '✕ ' + st.behind + ' post' + (st.behind === 1 ? '' : 's') + ' behind'; }
 
-  var t = st.total + ' of ' + st.expected + ' so far · ' + st.target + ' a day · ends ' + fmtD(s.end);
-  if (st.rejected) t += ' · ' + st.rejected + ' rejected';
+  var t = 'Target ' + st.target + ' post' + (st.target === 1 ? '' : 's') + ' a day';
+  if (st.missed > 0 && st.state === 'active') t += ' · ' + st.missed + ' missed on earlier days';
+  if (st.rejected) t += ' · post only from @' + s.username;
   $('totals').textContent = t;
 
   var closed = st.state !== 'active' || st.paused;
@@ -203,7 +228,7 @@ function renderPosts() {
   var n = { all: posts.length, ok: 0, review: 0, rejected: 0 };
   posts.forEach(function (p) { n[postState(p)]++; });
 
-  $('mineCount').textContent = posts.length ? posts.length + ' submitted' : '';
+  $('mineCount').textContent = posts.length ? posts.length + ' submitted' : 'none yet';
   var tabs = [['all', 'All'], ['ok', 'Approved'], ['review', 'Checking'], ['rejected', 'Rejected']];
   $('chips').innerHTML = posts.length && (n.ok || n.rejected) ? tabs.filter(function (c) { return c[0] === 'all' || n[c[0]]; }).map(function (c) {
     return '<button type="button" class="tab' + (FILTER === c[0] ? ' on' : '') + '" data-f="' + c[0] + '" role="tab" aria-selected="' + (FILTER === c[0]) + '">' + c[1] + (c[0] === 'all' ? '' : '<small>' + n[c[0]] + '</small>') + '</button>';
@@ -261,6 +286,11 @@ $('chips').addEventListener('click', function (e) {
   FILTER = b.dataset.f; SHOWN = 7; renderPosts();
 });
 $('more').addEventListener('click', function () { SHOWN += 14; renderPosts(); });
+$('mineToggle').addEventListener('click', function () {
+  var open = this.getAttribute('aria-expanded') !== 'true';
+  this.setAttribute('aria-expanded', String(open));
+  $('mineBody').classList.toggle('hidden', !open);
+});
 
 function showMsg(ok, text) {
   var m = $('msg');
