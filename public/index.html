@@ -231,6 +231,12 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .hnd a { color: var(--text-2); text-decoration: none; white-space: nowrap; }
   .hnd a:hover { color: var(--accent); }
   .hnd a.wa { color: #1a8d4a; font-weight: 500; }
+  .addposts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  .addposts textarea { min-height: 64px; font-size: 13px; }
+  .ap-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ap-row .spacer { flex: 1; }
+  .okbox { background: var(--good-bg); color: var(--good); padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+  ul.mres { margin: 6px 0 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
   .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 65vh; overflow: auto; padding: 2px; }
   .rcard { padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: none; }
   .rh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -934,7 +940,9 @@ function reviewBadge(r) {
 
 function postsModal(p) {
   var o = modal('<h2>Posts by @' + esc(p.username) + '</h2><div id="ferr" class="err hidden"></div>' +
-    '<div style="display:flex;gap:8px;margin-bottom:12px"><input class="input" id="mu" placeholder="Add a post link manually"><input class="input" type="date" id="md" style="width:150px" value="' + esc(S.current.today) + '"><button class="btn" id="madd">Add</button></div>' +
+    '<div class="addposts"><textarea class="input" id="mu" rows="2" spellcheck="false" placeholder="Add post links — one per line (up to 30)"></textarea>' +
+    '<div class="ap-row"><label class="small muted" for="md">Posted on</label><input class="input" type="date" id="md" style="width:150px" max="' + esc(S.current.today) + '" value="' + esc(S.current.today) + '"><span class="spacer"></span><button class="btn primary" id="madd">Add post</button></div></div>' +
+    '<div id="mres"></div>' +
     '<div class="postlist" id="plx"><div class="empty"><span class="spinner"></span></div></div><div class="foot"><button class="btn" data-close>Close</button></div>');
   o.querySelector('.modal').style.maxWidth = '640px';
   function load() {
@@ -961,12 +969,22 @@ function postsModal(p) {
     b.disabled = true;
     api('apiDeletePost', id).then(function () { load(); refresh(); }).catch(fail);
   };
+  var linksIn = function () { return $('#mu', o).value.split(/[\s,]+/).filter(String); };
+  $('#mu', o).oninput = function () { var n = linksIn().length; $('#madd', o).textContent = n > 1 ? 'Add ' + n + ' posts' : 'Add post'; };
   $('#madd', o).onclick = function () {
-    api('apiAddPostManual', p.id, $('#mu', o).value, $('#md', o).value).then(function (r) {
-      var er = $('#ferr', o);
-      if (!r.ok) { er.textContent = r.error; er.classList.remove('hidden'); return; }
-      er.classList.add('hidden'); $('#mu', o).value = ''; load(); refresh();
-    }).catch(fail);
+    var btn = this, er = $('#ferr', o), box = $('#mres', o);
+    er.classList.add('hidden'); box.innerHTML = '';
+    if (!linksIn().length) { $('#mu', o).focus(); return; }
+    btn.disabled = true;
+    api('apiAddPostsManual', p.id, $('#mu', o).value, $('#md', o).value).then(function (r) {
+      btn.disabled = false;
+      var bad = r.results.filter(function (x) { return !x.ok; });
+      box.innerHTML = '<div class="' + (bad.length ? 'err' : 'okbox') + '" style="margin-bottom:12px"><b>' + (r.saved ? '✓ ' + plural(r.saved, 'post') + ' added' : 'Nothing added') + (bad.length ? ' · ' + bad.length + ' not added' : '') + '</b>' +
+        (bad.length ? '<ul class="mres">' + bad.map(function (x) { return '<li><b>' + esc(x.url.replace(/^https?:\/\/(www\.)?instagram\.com/i, '')) + '</b> — ' + esc(x.error) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+      $('#mu', o).value = bad.map(function (x) { return x.url; }).join('\n');
+      $('#mu', o).oninput();
+      if (r.saved) { load(); refresh(); }
+    }).catch(function (e) { btn.disabled = false; er.textContent = e.message; er.classList.remove('hidden'); });
   };
   load();
 }

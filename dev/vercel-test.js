@@ -190,6 +190,28 @@ test('Excel export: summary, all posts and a formatted tab per page; platforms r
   assert.notStrictEqual((await call('apiExportXlsx', [id], outsider)).status, 200);
 });
 
+test('batch submit: a post already counted in another campaign is refused, the rest are saved', async () => {
+  freshDb();
+  const boss = {};
+  await call('signup', [{ name: 'Boss', email: 'boss@wldd.in', password: 'longenough' }], boss);
+  const mk = async (name) => (await call('apiSaveCampaign', [{ name, platform: 'Netflix', target_per_day: 3, start: today, end: today, owner: 'boss@wldd.in' }], boss)).body.result;
+  const c1 = await mk('One'), c2 = await mk('Two');
+  await call('apiAddPages', [c1, '@first.page'], boss);
+  await call('apiAddPages', [c2, '@second.page'], boss);
+  const tok = async (c) => (await call('apiGetCampaign', [c], boss)).body.result.pages[0].link.split('t=')[1];
+  const t1 = await tok(c1), t2 = await tok(c2);
+  await call('apiHandlerSubmit', [t1, 'https://www.instagram.com/reel/TAKEN1/']);
+  const r = await call('apiHandlerSubmitMany', [t2, 'https://www.instagram.com/reel/NEWONE/\nhttps://www.instagram.com/p/TAKEN1/\nhttps://www.instagram.com/reel/NEWTWO/']);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  const b = r.body.result.batch;
+  assert.strictEqual(b.saved, 2, JSON.stringify(b));
+  assert.match(b.results[1].error, /another page/);
+  assert.strictEqual(r.body.result.stats.todayCount, 2);
+  // Plain batch without conflicts takes the fast path.
+  const r2 = await call('apiHandlerSubmitMany', [t1, 'https://www.instagram.com/reel/FAST1/ https://www.instagram.com/reel/FAST2/']);
+  assert.strictEqual(r2.body.result.batch.saved, 2);
+});
+
 (async () => {
   const quiet = console.log; console.log = (...a) => { if (!/mail skipped/.test(a[0])) quiet(...a); };
   for (const [name, fn] of tests) {

@@ -145,8 +145,14 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .status { font-size: 14px; padding: 4px 12px; }
   .form { margin-top: 14px; padding: 16px; }
   .form .input { height: 48px; font-size: 16px; }
-  .row { display: flex; gap: 8px; }
+  .row { display: flex; gap: 8px; align-items: flex-start; }
   .submit { width: 100%; height: 48px; font-size: 16px; margin-top: 10px; justify-content: center; }
+  textarea#url { resize: none; overflow: hidden; min-height: 48px; padding-top: 13px; padding-bottom: 13px; line-height: 1.35; font-size: 16px; }
+  .hint { font-size: 12.5px; color: var(--text-2); margin-top: 6px; }
+  .msg ul { margin: 6px 0 0; padding: 0; list-style: none; }
+  .msg li { display: flex; gap: 6px; padding: 3px 0; font-size: 13px; overflow-wrap: anywhere; }
+  .msg li.bad { color: var(--bad); }
+  .msg li.good { color: var(--good); }
   .msg { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
   .msg.ok { background: var(--good-bg); color: var(--good); }
   .msg.err { background: var(--bad-bg); color: var(--bad); }
@@ -196,11 +202,12 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
     </div>
 
     <form class="card form" id="form" autocomplete="off">
-      <label for="url" style="font-weight:600;display:block;margin-bottom:8px">Instagram post link</label>
+      <label for="url" style="font-weight:600;display:block;margin-bottom:8px">Instagram post links</label>
       <div class="row">
-        <input class="input" id="url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" required>
+        <textarea class="input" id="url" rows="1" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://www.instagram.com/reel/…" required></textarea>
         <button type="button" class="btn icon hidden" id="paste" title="Paste" style="height:48px;width:48px">📋</button>
       </div>
+      <div class="hint" id="hint">Got several posts? Paste one link per line (up to 30).</div>
       <button class="btn primary submit" id="submit" type="submit">Submit post</button>
       <div id="msg" class="msg hidden" role="status"></div>
     </form>
@@ -295,29 +302,69 @@ function load() {
   }).apiHandlerGet(TOKEN);
 }
 
+function links() {
+  var seen = {};
+  return $('url').value.split(/[\s,]+/).map(function (t) { return t.trim(); }).filter(function (t) { if (!t || seen[t]) return false; seen[t] = 1; return true; });
+}
+function grow() {
+  var t = $('url'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 260) + 'px';
+  t.style.overflow = t.scrollHeight > 258 ? 'auto' : 'hidden';
+  var n = links().length;
+  if (!busy) $('submit').textContent = n > 1 ? 'Submit ' + n + ' posts' : 'Submit post';
+}
+$('url').addEventListener('input', grow);
+$('url').addEventListener('keydown', function (e) {
+  // Enter submits a single link; with several lines it adds a new line.
+  if (e.key === 'Enter' && !e.shiftKey && links().length <= 1 && $('url').value.indexOf('\n') < 0) { e.preventDefault(); $('form').requestSubmit ? $('form').requestSubmit() : $('submit').click(); }
+});
+function shortLink(u) { return u.replace(/^https?:\/\/(www\.)?instagram\.com/i, ''); }
+
 $('form').addEventListener('submit', function (ev) {
   ev.preventDefault();
   if (busy) return;
-  var url = $('url').value.trim();
-  if (!/instagram\.com\//i.test(url)) { showMsg(false, 'That is not an instagram.com link.'); return; }
+  var list = links();
+  if (!list.length) return;
+  var bad = list.filter(function (u) { return !/instagram\.com\//i.test(u); });
+  if (list.length === 1 && bad.length) { showMsg(false, 'That is not an instagram.com link.'); return; }
+  if (list.length > 30) { showMsg(false, 'Up to 30 links at a time, please.'); return; }
   busy = true; $('submit').disabled = true; $('submit').innerHTML = '<span class="spinner"></span> Saving…';
-  google.script.run.withSuccessHandler(function (s) {
-    busy = false; $('submit').textContent = 'Submit post';
-    render(s);
-    if (s.submit) {
-      showMsg(s.submit.ok, s.submit.ok ? '✓ ' + s.submit.message : s.submit.error);
-      if (s.submit.ok) $('url').value = '';
-    }
-  }).withFailureHandler(function (e) {
-    busy = false; $('submit').disabled = false; $('submit').textContent = 'Submit post';
+  var done = function () { busy = false; grow(); };
+  var fail = function (e) {
+    busy = false; $('submit').disabled = false; grow();
     showMsg(false, 'Could not save, please try again. ' + (e && e.message || ''));
-  }).apiHandlerSubmit(TOKEN, url);
+  };
+  if (list.length === 1) {
+    google.script.run.withSuccessHandler(function (s) {
+      render(s); done();
+      if (s.submit) {
+        showMsg(s.submit.ok, s.submit.ok ? '✓ ' + s.submit.message : s.submit.error);
+        if (s.submit.ok) { $('url').value = ''; grow(); }
+      }
+    }).withFailureHandler(fail).apiHandlerSubmit(TOKEN, list[0]);
+    return;
+  }
+  google.script.run.withSuccessHandler(function (s) {
+    render(s); done();
+    var b = s.batch; if (!b) return;
+    var m = $('msg');
+    m.className = 'msg ' + (b.failed ? 'err' : 'ok');
+    m.innerHTML = '<b>' + (b.saved ? '✓ ' + b.saved + ' saved' : 'Nothing saved') + (b.failed ? ' · ' + b.failed + ' not saved' : '') + '</b>' +
+      (b.failed ? '<ul>' + b.results.filter(function (x) { return !x.ok; }).map(function (x) {
+        return '<li class="bad"><span>✕</span><span><b>' + esc(shortLink(x.url)) + '</b> — ' + esc(x.error) + '</span></li>';
+      }).join('') + '</ul>' : '');
+    // Keep only the links that failed, so they can be fixed and sent again.
+    $('url').value = b.results.filter(function (x) { return !x.ok; }).map(function (x) { return x.url; }).join('\n');
+    grow();
+  }).withFailureHandler(fail).apiHandlerSubmitMany(TOKEN, list.join('\n'));
 });
 
 if (navigator.clipboard && navigator.clipboard.readText) {
   $('paste').classList.remove('hidden');
   $('paste').addEventListener('click', function () {
-    navigator.clipboard.readText().then(function (t) { $('url').value = t.trim(); $('url').focus(); })
+    navigator.clipboard.readText().then(function (t) {
+      var cur = $('url').value.trim();
+      $('url').value = (cur ? cur + '\n' : '') + t.trim(); grow(); $('url').focus();
+    })
       .catch(function () { $('paste').classList.add('hidden'); $('url').focus(); });
   });
 }

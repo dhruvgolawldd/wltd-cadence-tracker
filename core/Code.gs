@@ -420,6 +420,48 @@ function apiDeletePost(postId) {
 }
 
 /** Managers can log a post on behalf of a handler (e.g. a missed submission). */
+/** Post links in pasted text (one per line, or separated by spaces/commas). Max 30 per batch. */
+var MAX_BATCH = 30;
+function extractLinks_(text) {
+  var out = [];
+  String(text || '').split(/[\s,]+/).forEach(function (t) {
+    t = t.trim();
+    if (t && out.indexOf(t) < 0) out.push(t);
+  });
+  if (!out.length) throw new Error('Paste at least one post link.');
+  if (out.length > MAX_BATCH) throw new Error('Up to ' + MAX_BATCH + ' links at a time, please (you pasted ' + out.length + ').');
+  return out;
+}
+
+/** Submit several links; one result per link, in order. */
+function submitMany_(page, text, dateOverride, byManager) {
+  var results = extractLinks_(text).map(function (url) {
+    var r = submitPost_(page, url, dateOverride, byManager);
+    return { url: url, ok: !!r.ok, error: r.ok ? '' : r.error };
+  });
+  var saved = results.filter(function (x) { return x.ok; }).length;
+  return { results: results, saved: saved, failed: results.length - saved };
+}
+
+/** Handler: several links at once. */
+function apiHandlerSubmitMany(token, text) {
+  db_resetCache_();
+  var page = pageByToken_(token);
+  if (!page) return { ok: false, error: 'This link is not valid any more. Ask your campaign manager for the new link.' };
+  var res = submitMany_(page, text, null, false);
+  var state = handlerState_(page);
+  state.batch = res;
+  return state;
+}
+
+/** Manager: several links at once for one page, optionally for a past date. */
+function apiAddPostsManual(pageId, text, date) {
+  var u = auth_manager_();
+  var page = pageForManager_(u, pageId);
+  if (date && !cad_isDate_(date)) throw new Error('Bad date.');
+  return submitMany_(page, text, date || null, true);
+}
+
 function apiAddPostManual(pageId, url, date) {
   var u = auth_manager_();
   var page = pageForManager_(u, pageId);

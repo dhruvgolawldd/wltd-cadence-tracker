@@ -325,5 +325,28 @@ test('handler name and phone on pages', () => {
   assert.strictEqual(C.apiHandlerGet(t3).handler_name, 'Neha');
   assert.strictEqual(C.apiHandlerGet(t3).handler_phone, undefined, 'phone not exposed on handler page');
 });
+test('several posts at once, for handlers and managers', () => {
+  const b = createApp({ now: '2026-12-03 11:00:00' });
+  const C = b.ctx;
+  const id = C.apiSaveCampaign({ name: 'B', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  C.apiAddPages(id, '@bulk.page\n@other.page');
+  const pages = C.apiGetCampaign(id).pages;
+  const pg = (u) => pages.find((p) => p.username === u);
+  const tok = pg('bulk.page').link.split('t=')[1];
+  b.state.user = '';
+  let s = C.apiHandlerSubmitMany(tok, 'https://www.instagram.com/reel/BULK1/\nhttps://www.instagram.com/p/BULK2/ , not-a-link\nhttps://www.instagram.com/reel/BULK1/?igsh=x\nhttps://www.instagram.com/someone.else/reel/BULK3/');
+  assert.strictEqual(s.batch.saved, 2, JSON.stringify(s.batch));
+  assert.strictEqual(s.batch.failed, 3);
+  assert.match(s.batch.results[3].error, /Already submitted/);
+  assert.match(s.batch.results[4].error, /@someone\.else/);
+  assert.strictEqual(s.stats.todayCount, 2);
+  assert.throws(() => C.apiHandlerSubmitMany(tok, Array.from({ length: 31 }, (_, i) => 'https://www.instagram.com/p/X' + i + '/').join('\n')), /Up to 30/);
+  b.state.user = 'owner@wltd.in';
+  const r = C.apiAddPostsManual(pg('other.page').id, 'https://www.instagram.com/p/BULK2/\nhttps://www.instagram.com/p/BULK4/\nhttps://www.instagram.com/p/BULK5/', '2026-12-02');
+  assert.strictEqual(r.saved, 2);
+  assert.match(r.results[0].error, /another page/);
+  const posts = C.apiPagePosts(pg('other.page').id).posts;
+  assert.ok(posts.every((x) => x.date === '2026-12-02' && x.review === 'ok'));
+});
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
