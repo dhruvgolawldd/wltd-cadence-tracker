@@ -104,7 +104,7 @@ npm test
 ```bash
 npm run dev
 ```
-`npm run dev` serves a local preview at http://localhost:3000 with demo data. Sign in as `owner@wltd.in` / `demo-password`. It runs an in-process Postgres (PGlite), so you don't need to install a database. Use `EMPTY=1 npm run dev` to start empty.
+`npm run dev` serves a local preview at http://localhost:3000 with demo data. Sign in as `owner@wldd.in` / `demo-password`. It runs an in-process Postgres (PGlite), so you don't need to install a database. Use `EMPTY=1 npm run dev` to start empty.
 
 - `core/` holds the app logic (cadence maths, Instagram parsing, campaign/page/post API, daily summary) and the HTML pages.
 - `scripts/build.js` builds `lib/gas-core.js` and `public/`. Vercel runs it on every deploy.
