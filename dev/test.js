@@ -97,7 +97,7 @@ const app = createApp({ now: '2026-12-03 11:00:00' });
 const A = app.ctx;
 let cid, pages;
 test('create campaign and pages', () => {
-  cid = A.apiSaveCampaign({ name: 'Test Show', platform: 'Netflix', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  cid = A.apiSaveCampaign({ name: 'Test Show', platform: 'Netflix', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wldd.in' });
   const r = A.apiAddPages(cid, '@alpha.page\nhttps://www.instagram.com/beta_page/\ngamma 2\n@alpha.page\nhttps://www.instagram.com/p/ABCDEF123/');
   assert.strictEqual(JSON.stringify(r.added), JSON.stringify(['@alpha.page', '@beta_page', '@gamma']));
   assert.strictEqual(r.errors.length, 2);
@@ -184,21 +184,21 @@ test('CSV export', () => {
   assert.strictEqual(p.csv.split('\r\n').length, 1 + 18);
 });
 test('access control: other managers cannot see; anonymous cannot call manager APIs', () => {
-  app.state.user = 'other@wltd.in';
+  app.state.user = 'other@wldd.in';
   assert.strictEqual(A.apiListCampaigns().length, 0);
   assert.throws(() => A.apiGetCampaign(cid), /not yours/);
   app.state.user = '';
   assert.throws(() => A.apiListCampaigns(), /sign in/);
   assert.ok(A.apiHandlerGet(tok('alpha.page')).ok, 'handlers still work anonymously');
-  app.state.user = 'owner@wltd.in';
+  app.state.user = 'owner@wldd.in';
 });
 test('allowed_domain blocks outside accounts', () => {
   const sh = app.ss.getSheetByName('config');
   const row = sh.data.findIndex((l) => l[0] === 'allowed_domain');
-  sh.data[row][1] = 'wltd.in';
+  sh.data[row][1] = 'wldd.in';
   app.state.user = 'someone@gmail.com';
   assert.throws(() => A.apiBootstrap(), /sign in/);
-  app.state.user = 'owner@wltd.in';
+  app.state.user = 'owner@wldd.in';
   assert.ok(A.apiBootstrap().isAdmin);
 });
 test('daily summary emails owners of active campaigns', () => {
@@ -218,7 +218,7 @@ test('delete campaign cascades', () => {
 });
 test('Sheets dates converted to Date objects are normalised', () => {
   const b = createApp({ now: '2026-12-03 11:00:00' });
-  const id = b.ctx.apiSaveCampaign({ name: 'D', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const id = b.ctx.apiSaveCampaign({ name: 'D', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wldd.in' });
   const sh = b.ss.getSheetByName('campaigns');
   sh.data[1][4] = new Date('2026-11-30T18:30:00Z'); // = 2026-12-01 00:00 IST, as Sheets would return it
   b.ctx.db_resetCache_();
@@ -227,7 +227,7 @@ test('Sheets dates converted to Date objects are normalised', () => {
 test('review: wrong-page posts can be rejected and stop counting', () => {
   const b = createApp({ now: '2026-12-03 11:00:00' });
   const C = b.ctx;
-  const id = C.apiSaveCampaign({ name: 'R', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const id = C.apiSaveCampaign({ name: 'R', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wldd.in' });
   C.apiAddPages(id, 'good.page');
   const t = C.apiGetCampaign(id).pages[0].link.split('t=')[1];
   b.state.user = '';
@@ -235,7 +235,7 @@ test('review: wrong-page posts can be rejected and stop counting', () => {
   assert.ok(r.submit.ok);
   r = C.apiHandlerSubmit(t, 'https://www.instagram.com/p/BBB222/');
   assert.ok(r.submit.ok);
-  b.state.user = 'owner@wltd.in';
+  b.state.user = 'owner@wldd.in';
   let q = C.apiReviewQueue(id);
   assert.strictEqual(q.posts.length, 1, 'username match auto-approved');
   assert.strictEqual(C.apiGetCampaign(id).summary.toReview, 1);
@@ -249,7 +249,7 @@ test('review: wrong-page posts can be rejected and stop counting', () => {
   const h = C.apiHandlerGet(t);
   assert.strictEqual(h.stats.rejected, 1);
   assert.ok(h.recent.some((x) => x.review === 'rejected' && x.note === 'Posted from @other.page'));
-  b.state.user = 'owner@wltd.in';
+  b.state.user = 'owner@wldd.in';
   C.apiReviewPost(q.posts[0].id, 'ok', 'ignored');
   assert.strictEqual(C.apiGetCampaign(id).pages[0].stats.total, 2, 'rejected post approved again counts');
   assert.strictEqual(C.apiPagePosts(pid).posts.every((x) => !x.note), true, 'reason cleared on approve');
@@ -260,13 +260,13 @@ test('review: wrong-page posts can be rejected and stop counting', () => {
 test('count_only_approved counts only approved posts', () => {
   const b = createApp({ now: '2026-12-03 11:00:00' });
   const C = b.ctx;
-  const id = C.apiSaveCampaign({ name: 'R', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const id = C.apiSaveCampaign({ name: 'R', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wldd.in' });
   C.apiAddPages(id, 'good.page');
   const t = C.apiGetCampaign(id).pages[0].link.split('t=')[1];
   b.state.user = '';
   C.apiHandlerSubmit(t, 'https://www.instagram.com/p/CCC333/');
   C.apiHandlerSubmit(t, 'https://www.instagram.com/p/DDD444/');
-  b.state.user = 'owner@wltd.in';
+  b.state.user = 'owner@wldd.in';
   const sh = b.ss.getSheetByName('config');
   const row = sh.data.findIndex((l) => l[0] === 'count_only_approved');
   sh.data[row][1] = 'on';
@@ -278,34 +278,34 @@ test('count_only_approved counts only approved posts', () => {
 test('campaign admins: co-admins can run the campaign, only the owner can change admins or delete', () => {
   const b = createApp({ now: '2026-12-03 11:00:00' });
   const C = b.ctx;
-  b.state.user = 'boss@wltd.in';
-  assert.throws(() => C.apiSaveCampaign({ name: 'X', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wltd.in', managers: 'not-an-email' }), /not an email/);
-  const id = C.apiSaveCampaign({ name: 'M', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wltd.in', managers: 'Priya@wltd.in, rahul@wltd.in\nboss@wltd.in' });
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(C.apiGetCampaign(id).managers)), ['priya@wltd.in', 'rahul@wltd.in']);
-  b.state.user = 'priya@wltd.in';
+  b.state.user = 'boss@wldd.in';
+  assert.throws(() => C.apiSaveCampaign({ name: 'X', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wldd.in', managers: 'not-an-email' }), /not an email/);
+  const id = C.apiSaveCampaign({ name: 'M', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wldd.in', managers: 'Priya@wldd.in, rahul@wldd.in\nboss@wldd.in' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(C.apiGetCampaign(id).managers)), ['priya@wldd.in', 'rahul@wldd.in']);
+  b.state.user = 'priya@wldd.in';
   assert.strictEqual(C.apiListCampaigns().length, 1);
   const g = C.apiGetCampaign(id);
   assert.strictEqual(g.isOwner, false);
   C.apiAddPages(id, 'some.page');
-  C.apiSaveCampaign({ id, name: 'M2', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'priya@wltd.in', managers: '' });
+  C.apiSaveCampaign({ id, name: 'M2', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'priya@wldd.in', managers: '' });
   const after = C.apiGetCampaign(id);
   assert.strictEqual(after.name, 'M2');
-  assert.strictEqual(after.owner, 'boss@wltd.in', 'co-admin cannot take ownership');
+  assert.strictEqual(after.owner, 'boss@wldd.in', 'co-admin cannot take ownership');
   assert.strictEqual(after.managers.length, 2, 'co-admin cannot change admins');
   assert.throws(() => C.apiDeleteCampaign(id), /owner/);
-  b.state.user = 'stranger@wltd.in';
+  b.state.user = 'stranger@wldd.in';
   assert.throws(() => C.apiGetCampaign(id), /not yours/);
-  b.state.user = 'boss@wltd.in';
-  C.apiSaveCampaign({ id, name: 'M2', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wltd.in', managers: 'rahul@wltd.in' });
-  b.state.user = 'priya@wltd.in';
+  b.state.user = 'boss@wldd.in';
+  C.apiSaveCampaign({ id, name: 'M2', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'boss@wldd.in', managers: 'rahul@wldd.in' });
+  b.state.user = 'priya@wldd.in';
   assert.strictEqual(C.apiListCampaigns().length, 0, 'removed co-admin loses access');
-  b.state.user = 'boss@wltd.in';
+  b.state.user = 'boss@wldd.in';
   assert.ok(C.apiDeleteCampaign(id));
 });
 test('handler name and phone on pages', () => {
   const b = createApp({ now: '2026-12-03 11:00:00' });
   const C = b.ctx;
-  const id = C.apiSaveCampaign({ name: 'H', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const id = C.apiSaveCampaign({ name: 'H', platform: 'Zee5', target_per_day: 2, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wldd.in' });
   const r = C.apiAddPages(id, '@one.page, Rahul Sharma, 98765 43210\nhttps://www.instagram.com/two.page/, +91 91234-56789, Priya K, 4\n@three, @four 3\nfive.page, Amit, 12ab');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(r.added)), ['@one.page', '@two.page', '@three', '@four']);
   assert.match(r.errors[0], /five.page.*not a phone/);
@@ -328,7 +328,7 @@ test('handler name and phone on pages', () => {
 test('several posts at once, for handlers and managers', () => {
   const b = createApp({ now: '2026-12-03 11:00:00' });
   const C = b.ctx;
-  const id = C.apiSaveCampaign({ name: 'B', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const id = C.apiSaveCampaign({ name: 'B', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wldd.in' });
   C.apiAddPages(id, '@bulk.page\n@other.page');
   const pages = C.apiGetCampaign(id).pages;
   const pg = (u) => pages.find((p) => p.username === u);
@@ -342,7 +342,7 @@ test('several posts at once, for handlers and managers', () => {
   assert.match(s.batch.results[4].error, /@someone\.else/);
   assert.strictEqual(s.stats.todayCount, 2);
   assert.throws(() => C.apiHandlerSubmitMany(tok, Array.from({ length: 31 }, (_, i) => 'https://www.instagram.com/p/X' + i + '/').join('\n')), /Up to 30/);
-  b.state.user = 'owner@wltd.in';
+  b.state.user = 'owner@wldd.in';
   const r = C.apiAddPostsManual(pg('other.page').id, 'https://www.instagram.com/p/BULK2/\nhttps://www.instagram.com/p/BULK4/\nhttps://www.instagram.com/p/BULK5/', '2026-12-02');
   assert.strictEqual(r.saved, 2);
   assert.match(r.results[0].error, /another page/);
@@ -366,7 +366,7 @@ test('links copied with Markdown escapes, brackets or quotes are accepted; share
 test('share links: counted, waiting for a manager, confirmed by pasting the real link', () => {
   const b = createApp({ now: '2026-12-03 11:00:00' });
   const C = b.ctx;
-  const id = C.apiSaveCampaign({ name: 'S', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  const id = C.apiSaveCampaign({ name: 'S', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wldd.in' });
   C.apiAddPages(id, '@share.page\n@other.page');
   const pages = C.apiGetCampaign(id).pages;
   const pg = (u) => pages.find((p) => p.username === u);
@@ -380,7 +380,7 @@ test('share links: counted, waiting for a manager, confirmed by pasting the real
   const batch = C.apiHandlerSubmitMany(tok, 'https://www.instagram.com/share/BAWhV7YeN2\nhttps://www.instagram.com/reel/DgNEWONE01/');
   assert.strictEqual(batch.batch.shared, 1);
   assert.ok(C.apiHandlerGet(tok).recent.some((r) => r.share && r.review === ''));
-  b.state.user = 'owner@wltd.in';
+  b.state.user = 'owner@wldd.in';
   assert.strictEqual(C.apiGetCampaign(id).pages.find((p) => p.username === 'share.page').stats.total, 4, 'share links count meanwhile');
   const q = C.apiReviewQueue(id).posts.filter((x) => x.share);
   assert.strictEqual(q.length, 3);
@@ -400,7 +400,7 @@ test('share links: counted, waiting for a manager, confirmed by pasting the real
 test('internal monthly cost per page: totals, cost so far, per post; never shown to handlers', () => {
   const b = createApp({ now: '2026-12-10 11:00:00' });
   const C = b.ctx;
-  const id = C.apiSaveCampaign({ name: 'Cost', platform: 'Zee5', target_per_day: 1, start: '2026-12-01', end: '2026-12-30', owner: 'owner@wltd.in' });
+  const id = C.apiSaveCampaign({ name: 'Cost', platform: 'Zee5', target_per_day: 1, start: '2026-12-01', end: '2026-12-30', owner: 'owner@wldd.in' });
   C.apiAddPages(id, '@a.page\n@b.page', '', '', '₹15,000');
   C.apiAddPages(id, '@c.page');
   const pg = (u) => C.apiGetCampaign(id).pages.find((p) => p.username === u);
@@ -426,7 +426,7 @@ test('internal monthly cost per page: totals, cost so far, per post; never shown
 test('handler page gets every post, not just the last 10', () => {
   const b = createApp({ now: '2026-12-20 11:00:00' });
   const C = b.ctx;
-  const id = C.apiSaveCampaign({ name: 'Many', platform: 'Zee5', target_per_day: 1, start: '2026-12-01', end: '2026-12-30', owner: 'owner@wltd.in' });
+  const id = C.apiSaveCampaign({ name: 'Many', platform: 'Zee5', target_per_day: 1, start: '2026-12-01', end: '2026-12-30', owner: 'owner@wldd.in' });
   C.apiAddPages(id, '@many.page');
   const pid = C.apiGetCampaign(id).pages[0].id;
   for (let d = 1; d <= 15; d++) C.apiAddPostsManual(pid, 'https://www.instagram.com/reel/DgMANY' + String(d).padStart(5, '0') + '/', '2026-12-' + String(d).padStart(2, '0'));

@@ -1,5 +1,5 @@
 {
-  "name": "wltd-cadence-tracker",
+  "name": "wldd-satellites-tracker",
   "private": true,
   "description": "Posting-cadence tracker for surrogate Instagram pages. Vercel + Postgres.",
   "engines": {
