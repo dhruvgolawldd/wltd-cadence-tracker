@@ -264,6 +264,15 @@ test('test copies (Vercel preview) only use the test database, never the live on
   }
 });
 
+test('handler links use the wldd address, also when the old wltd address is used', async () => {
+  const req = (host) => ({ headers: { host, 'x-forwarded-proto': 'https' } });
+  assert.strictEqual(handler.linkBase(req('wltd-cadence-tracker.vercel.app')), 'https://wldd-satellites-tracker.vercel.app');
+  assert.strictEqual(handler.linkBase(req('wltd-cadence-tracker-wldd3.vercel.app')), 'https://wldd-satellites-tracker.vercel.app');
+  assert.strictEqual(handler.linkBase(req('wldd-satellites-tracker.vercel.app')), 'https://wldd-satellites-tracker.vercel.app');
+  assert.strictEqual(handler.linkBase(req('wldd-satellites-test.vercel.app')), 'https://wldd-satellites-test.vercel.app', 'test copies keep their own address');
+  assert.strictEqual(handler.linkBase({ headers: { host: 'localhost:3000' } }), 'http://localhost:3000');
+});
+
 (async () => {
   const quiet = console.log; console.log = (...a) => { if (!/mail skipped/.test(a[0])) quiet(...a); };
   for (const [name, fn] of tests) {
