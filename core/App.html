@@ -304,7 +304,7 @@ function renderCampaign(c) {
   var html = '<div class="back" id="back">← All campaigns</div>' +
     '<div class="title-row"><div><h1>' + esc(c.name) + '</h1><div class="meta">' + stateBadge(s.state) + '<span>' + esc(c.platform) + '</span><span>' + fmtDate(c.start) + ' – ' + fmtDate(c.end) + ' · ' + day + '</span><span>' + c.target_per_day + ' posts/page/day</span><span>Owner ' + esc(c.owner) + '</span>' +
     (c.managers && c.managers.length ? '<span title="' + esc(c.managers.join(', ')) + '">+ ' + plural(c.managers.length, 'campaign admin') + '</span>' : '') + '</div></div>' +
-    '<div class="actions"><button class="btn primary" id="addP">＋ Add pages</button><button class="btn" id="exp">⇩ Export</button><button class="btn icon" id="more" title="More">⋯</button></div></div>';
+    '<div class="actions"><button class="btn primary" id="addP">＋ Add pages</button><button class="btn" id="exp" title="Excel report: Summary, All posts and one tab per page">⇩ Export Excel</button><button class="btn icon" id="more" title="More">⋯</button></div></div>';
 
   html += '<div class="kpis">' +
     '<div class="card kpi"><div class="k">Overall cadence</div><div class="v" style="font-size:20px;margin-top:8px">' + cadenceBadge(s).replace('class="badge', 'style="font-size:14px;padding:4px 12px" class="badge') + '</div><div class="d">' +
@@ -328,16 +328,13 @@ function renderCampaign(c) {
   $('#back').onclick = function () { go('#/'); };
   $('#addP').onclick = function () { addPagesForm(c); };
   if ($('#revBtn')) $('#revBtn').onclick = function () { reviewModal(c); };
-  $('#exp').onclick = function (e) {
-    openMenu(e.currentTarget, [
-      { label: 'Excel report: summary + a tab per page', run: function () { exportXlsx(c.id); } },
-      { label: 'Campaign report (CSV)', run: function () { exportCsv(c.id, 'summary'); } },
-      { label: 'All submitted posts (CSV)', run: function () { exportCsv(c.id, 'posts'); } }
-    ]);
-  };
+  // Export = the formatted Excel report (Summary, All posts, one tab per page). Plain CSVs live in the ⋯ menu.
+  $('#exp').onclick = function () { exportXlsx(c.id); };
   $('#more').onclick = function (e) {
     openMenu(e.currentTarget, [
       { label: c.isOwner ? 'Edit campaign / admins' : 'Edit campaign', run: function () { campaignForm(c); } },
+      { label: 'Download plain CSV: campaign summary', run: function () { exportCsv(c.id, 'summary'); } },
+      { label: 'Download plain CSV: all posts', run: function () { exportCsv(c.id, 'posts'); } },
       { label: 'Copy all handler links', run: function () { copyText(c.pages.map(function (p) { return '@' + p.username + (p.handler_name ? ' (' + p.handler_name + ')' : '') + ': ' + p.link; }).join('\n')); } },
       !c.isOwner ? null : { label: 'Delete campaign', danger: true, run: function () {
         confirmBox('Delete campaign?', 'This deletes <b>' + esc(c.name) + '</b>, its ' + plural(c.pages.length, 'page') + ' and every submitted post from the Sheet. This cannot be undone. Export a report first if you need one.', 'Delete', true).then(function (ok) {
