@@ -245,6 +245,25 @@ test('share links: unique across campaigns in the database; confirm swaps in the
   assert.match((await call('apiHandlerSubmit', [t2, 'https://www.instagram.com/p/DgREALCODE1/'])).body.result.submit.error, /another page/);
 });
 
+test('test copies (Vercel preview) only use the test database, never the live one', async () => {
+  const { connectionString } = require('../lib/db');
+  const keep = { ...process.env };
+  try {
+    Object.assign(process.env, { DATABASE_URL: 'postgres://live', POSTGRES_URL: 'postgres://live2' });
+    delete process.env.TEST_DATABASE_URL; delete process.env.TEST_POSTGRES_URL;
+    process.env.VERCEL_ENV = 'production';
+    assert.strictEqual(connectionString(), 'postgres://live');
+    process.env.VERCEL_ENV = 'preview';
+    assert.strictEqual(connectionString(), '', 'no fallback to the live database');
+    process.env.TEST_DATABASE_URL = 'postgres://test';
+    assert.strictEqual(connectionString(), 'postgres://test');
+  } finally {
+    for (const k of ['DATABASE_URL', 'POSTGRES_URL', 'TEST_DATABASE_URL', 'TEST_POSTGRES_URL', 'VERCEL_ENV']) {
+      if (keep[k] === undefined) delete process.env[k]; else process.env[k] = keep[k];
+    }
+  }
+});
+
 (async () => {
   const quiet = console.log; console.log = (...a) => { if (!/mail skipped/.test(a[0])) quiet(...a); };
   for (const [name, fn] of tests) {
