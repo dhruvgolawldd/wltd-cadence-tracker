@@ -120,6 +120,27 @@ function buildCampaign_(c, pages, pbp, today) {
   return { list: list, summary: summary };
 }
 
+/** Internal monthly cost of a page in ₹ ('' = not set). Whole rupees. */
+function cleanCost_(v) {
+  var t = String(v == null ? '' : v).replace(/[₹,\s]/g, '').replace(/^rs\.?/i, '');
+  if (!t) return '';
+  if (!/^\d+(\.\d+)?$/.test(t) || +t > 100000000) throw new Error('Monthly cost must be an amount in rupees, like 15000.');
+  return String(Math.round(+t));
+}
+
+/**
+ * Cost figures, using a 30-day month (monthly cost ÷ 30 per day):
+ * per page: cost so far = days counted to date × daily rate; planned = days from the page's start to the campaign end.
+ */
+function costOf_(c, page, stats) {
+  var m = Number(page.monthly_cost);
+  if (!page.monthly_cost || !(m >= 0)) return null;
+  var start = cad_pageStart(page, c);
+  var planned = c.end >= start ? Math.round((Date.parse(c.end) - Date.parse(start)) / 864e5) + 1 : 0;
+  var toDate = Math.round(m / 30 * (stats.days || 0));
+  return { monthly: m, toDate: toDate, planned: Math.round(m / 30 * planned), perPost: stats.total ? Math.round(toDate / stats.total) : null };
+}
+
 function validateCampaign_(d) {
   var name = String(d.name || '').trim();
   if (!name) throw new Error('Campaign name is required.');
@@ -187,6 +208,7 @@ function apiGetCampaign(id) {
       id: p.id, username: p.username, profile_url: p.profile_url,
       target_override: p.target_override, status: p.status || 'active', start: p.start || '',
       handler_name: p.handler_name || '', handler_phone: p.handler_phone || '',
+      monthly_cost: p.monthly_cost || '', cost: costOf_(c, p, ps.stats),
       link: handlerLink_(p.token), stats: ps.stats
     };
   });
@@ -203,7 +225,19 @@ function apiGetCampaign(id) {
   out.series = cad_dailySeries(c, b.list, today);
   out.leaderboard = leaderboard;
   out.today = today;
+  out.cost = campaignCost_(rows);
   return out;
+}
+
+/** Campaign totals of the page costs (null when no page has a cost set). */
+function campaignCost_(rows) {
+  var withCost = rows.filter(function (r) { return r.cost; });
+  if (!withCost.length) return null;
+  var sum = function (k) { return withCost.reduce(function (n, r) { return n + r.cost[k]; }, 0); };
+  var posts = withCost.reduce(function (n, r) { return n + r.stats.total; }, 0);
+  var toDate = sum('toDate');
+  return { monthly: sum('monthly'), toDate: toDate, planned: sum('planned'), perPost: posts ? Math.round(toDate / posts) : null,
+    pagesWithCost: withCost.length, pages: rows.length };
 }
 
 function apiSaveCampaign(data) {
@@ -276,9 +310,10 @@ function parsePageLine_(line) {
   return [e];
 }
 
-function apiAddPages(campaignId, lines, defaultOverride, countFrom) {
+function apiAddPages(campaignId, lines, defaultOverride, countFrom, monthlyCost) {
   var u = auth_manager_();
   var c = auth_campaign_(u, campaignId);
+  var cost = cleanCost_(monthlyCost);
   var errors = [], added = [];
   var from = '';
   if (countFrom) {
@@ -306,7 +341,7 @@ function apiAddPages(campaignId, lines, defaultOverride, countFrom) {
       rows.push({
         id: db_newId_('p'), campaign_id: c.id, username: r.username, profile_url: r.url,
         target_override: ov, token: db_newToken_(), status: 'active', created_at: cad_now_(), start: from,
-        handler_name: cleanHandlerName_(en.name), handler_phone: phone
+        handler_name: cleanHandlerName_(en.name), handler_phone: phone, monthly_cost: cost
       });
       added.push('@' + r.username);
     });
@@ -339,6 +374,7 @@ function apiUpdatePage(pageId, patch) {
     if (patch.start && !cad_isDate_(patch.start)) throw new Error('Bad date.');
     clean.start = patch.start || '';
   }
+  if (patch.monthly_cost !== undefined) clean.monthly_cost = cleanCost_(patch.monthly_cost);
   if (patch.handler_name !== undefined) clean.handler_name = cleanHandlerName_(patch.handler_name);
   if (patch.handler_phone !== undefined) clean.handler_phone = cleanPhone_(patch.handler_phone);
   if (patch.username !== undefined) {
@@ -525,7 +561,7 @@ function apiExportWorkbookData(campaignId) {
       .map(function (x) { return { url: x.post_url, date: x.date, at: x.submitted_at, review: x.review || '', note: x.review === 'rejected' ? (x.review_note || '') : '' }; });
     return {
       username: p.username, profile_url: p.profile_url, handler_name: p.handler_name || '', handler_phone: p.handler_phone || '',
-      status: p.status || 'active', stats: ps.stats, posts: posts
+      status: p.status || 'active', stats: ps.stats, posts: posts, cost: costOf_(c, p, ps.stats)
     };
   });
   var out = campaignClient_(c);
@@ -550,11 +586,11 @@ function apiExportCsv(campaignId, kind) {
     });
     return { filename: safe + '-posts-' + today + '.csv', csv: toCsv_(rows) };
   }
-  rows = [['campaign', 'platform', 'owner', 'start', 'end', 'as_of', 'username', 'profile_url', 'handler_name', 'handler_phone', 'status', 'counted_from',
+  rows = [['campaign', 'platform', 'owner', 'start', 'end', 'as_of', 'username', 'profile_url', 'handler_name', 'handler_phone', 'monthly_cost_inr', 'cost_to_date_inr', 'status', 'counted_from',
     'daily_target', 'days_counted', 'expected', 'posted', 'behind', 'missed_before_today', 'today_posted', 'today_target', 'last_post_ist', 'cadence']];
   cad_sortPages(b.list).forEach(function (ps) {
     var s = ps.stats;
-    rows.push([c.name, c.platform, c.owner, c.start, c.end, today, ps.page.username, ps.page.profile_url, ps.page.handler_name || '', ps.page.handler_phone || '', ps.page.status, s.start,
+    rows.push([c.name, c.platform, c.owner, c.start, c.end, today, ps.page.username, ps.page.profile_url, ps.page.handler_name || '', ps.page.handler_phone || '', ps.page.monthly_cost || '', (costOf_(c, ps.page, s) || { toDate: '' }).toDate, ps.page.status, s.start,
       s.target, s.days, s.expected, s.total, s.behind, s.missed, s.todayCount, s.todayTarget, s.lastPostAt,
       s.paused ? 'paused' : (s.behind ? 'behind' : 'on track')]);
   });
@@ -580,13 +616,16 @@ function handlerState_(page) {
   if (!c) return { ok: false, error: 'This campaign no longer exists.' };
   var today = cad_today_();
   var posts = db_all_('posts').filter(function (p) { return p.page_id === page.id; });
-  var stats = cad_computePage(page, c, countable_(posts), today);
+  var counted = countable_(posts), isCounted = {};
+  counted.forEach(function (p) { isCounted[p.id] = true; });
+  var stats = cad_computePage(page, c, counted, today);
   stats.rejected = posts.filter(function (p) { return p.review === 'rejected'; }).length;
-  var recent = posts.slice().sort(function (a, b) { return a.submitted_at < b.submitted_at ? 1 : -1; })
-    .slice(0, 10).map(function (p) { return { url: p.post_url, at: p.submitted_at, date: p.date, review: p.review || '', note: p.review === 'rejected' ? (p.review_note || '') : '', share: isShare_(p.post_url) }; });
+  // Every post of this page, newest first (the handler page groups them by day).
+  var all = posts.slice().sort(function (a, b) { return a.submitted_at < b.submitted_at ? 1 : -1; })
+    .slice(0, 3000).map(function (p) { return { url: p.post_url, at: p.submitted_at, date: p.date, review: p.review || '', note: p.review === 'rejected' ? (p.review_note || '') : '', share: isShare_(p.post_url), counted: !!isCounted[p.id] }; });
   return {
     ok: true, username: page.username, profile_url: page.profile_url, handler_name: page.handler_name || '', campaign: c.name, platform: c.platform,
-    start: c.start, end: c.end, today: today, stats: stats, recent: recent
+    start: c.start, end: c.end, today: today, stats: stats, posts: all, recent: all.slice(0, 10)
   };
 }
 

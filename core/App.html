@@ -314,6 +314,7 @@ function renderCampaign(c) {
     kpi('Today', s.state === 'active' ? s.todayPosts : '—', s.state === 'active' ? ' / ' + s.todayTarget : '', s.state === 'active' ? (s.todayTarget - s.todayPosts > 0 ? (s.todayTarget - s.todayPosts) + ' still to post today' : 'Today’s target reached') : 'Campaign not running today') +
     '</div>';
 
+  html += costCard(c);
   if (s.toReview) {
     html += '<div class="note" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>' + plural(s.toReview, 'post') + ' to review.</b> Check each post is really from its page; rejected posts stop counting.</span><button class="btn sm" id="revBtn">Review posts</button></div>';
   }
@@ -365,7 +366,7 @@ function pagesTable(c) {
         '<td><a href="' + esc(p.profile_url) + '" target="_blank" rel="noopener" class="cname">@' + esc(p.username) + '</a>' +
         (p.target_override ? ' <span class="badge neutral" title="Per-page target override">' + p.target_override + '/day</span>' : '') +
         (p.start && p.start > c.start ? ' <span class="badge neutral" title="Counting posts from this date">from ' + fmtShort(p.start) + '</span>' : '') +
-        handlerLine(p) +
+        handlerLine(p) + (p.cost ? '<div class="small muted costl" title="Internal cost, not shown to handlers">₹' + inr(p.cost.monthly) + '/mo · ₹' + inr(p.cost.toDate) + ' so far</div>' : '') +
         '<div><button class="linkbtn" data-a="day">' + (S.open[p.id] ? '▾ Hide posts' : '▸ Posts by date') + '</button></div></td>' +
         '<td data-l="Today" class="num">' + (st.state === 'active' ? '<b>' + st.todayCount + '</b> / ' + st.todayTarget : '—') + '</td>' +
         '<td data-l="Total" class="num">' + st.total + ' / ' + st.expected + '<div class="bar"><i style="width:' + pct(st.total, st.expected) + '%"></i></div></td>' +
@@ -484,12 +485,14 @@ function addPagesForm(c) {
     '<label class="field"><span>Target override for all of these (optional)</span><select class="input" id="po"><option value="">Use campaign target (' + c.target_per_day + '/day)</option>' +
     [1, 2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '">' + n + ' per day</option>'; }).join('') + '</select></label>' +
     '<label class="field"><span>Start counting posts from</span><input class="input" type="date" id="pf" min="' + esc(c.start) + '" max="' + esc(c.end) + '" value="' + esc(c.today > c.start ? (c.today < c.end ? c.today : c.end) : c.start) + '"></label>' +
-    '<div class="small muted" style="margin:-6px 0 4px">Pages added mid-campaign are not counted as behind for days before this date.</div>' +
+    '<div class="small muted" style="margin:-6px 0 12px">Pages added mid-campaign are not counted as behind for days before this date.</div>' +
+    '<label class="field"><span>Internal cost per page per month, ₹ (optional)</span><input class="input" id="pc" inputmode="numeric" placeholder="e.g. 15000"></label>' +
+    '<div class="small muted" style="margin:-6px 0 4px">Set for each of these pages. Only managers see costs.</div>' +
     '<div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="go">Add pages</button></div>',
     function (o) {
       $('#go', o).onclick = function () {
         var btn = this; btn.disabled = true;
-        api('apiAddPages', c.id, $('#pl', o).value, $('#po', o).value, $('#pf', o).value).then(function (r) {
+        api('apiAddPages', c.id, $('#pl', o).value, $('#po', o).value, $('#pf', o).value, $('#pc', o).value).then(function (r) {
           btn.disabled = false;
           if (r.errors.length) {
             var er = $('#ferr', o); er.textContent = (r.added.length ? 'Added ' + r.added.join(', ') + '.\n' : '') + r.errors.join('\n'); er.classList.remove('hidden');
@@ -509,11 +512,13 @@ function targetForm(c, p) {
     [1, 2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (String(n) === String(p.target_override) ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>' +
     '<div class="small muted" style="margin:-6px 0 12px">The target applies to every counted day, including past days.</div>' +
     '<label class="field"><span>Count posts from</span><input class="input" type="date" id="tf" min="' + esc(c.start) + '" max="' + esc(c.end) + '" value="' + esc(p.start || c.start) + '"></label>' +
+    '<label class="field"><span>Internal cost per month, ₹</span><input class="input" id="mc" inputmode="numeric" value="' + esc(p.monthly_cost || '') + '" placeholder="e.g. 15000 (leave empty if none)"></label>' +
+    '<div class="small muted" style="margin:-6px 0 4px">What this page costs WLDD per month. Used for cost so far and cost per post (30-day month). Handlers never see it.</div>' +
     '<div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="sv">Save</button></div>',
     function (o) {
       $('#sv', o).onclick = function () {
         var f = $('#tf', o).value;
-        api('apiUpdatePage', p.id, { target_override: $('#tv', o).value, start: f && f > c.start ? f : '', handler_name: $('#hn', o).value, handler_phone: $('#hp', o).value })
+        api('apiUpdatePage', p.id, { target_override: $('#tv', o).value, start: f && f > c.start ? f : '', handler_name: $('#hn', o).value, handler_phone: $('#hp', o).value, monthly_cost: $('#mc', o).value })
           .then(function () { closeModal(); toast('Saved'); refresh(); })
           .catch(function (e) { var er = $('#ferr', o); er.textContent = e.message; er.classList.remove('hidden'); });
       };
@@ -589,6 +594,18 @@ function waNumber(ph) { var d = String(ph || '').replace(/\D/g, ''); return d.le
 function fmtPhone(ph) {
   var d = String(ph || ''), m = d.match(/^(\+91)?(\d{5})(\d{5})$/);
   return m ? (m[1] ? m[1] + ' ' : '') + m[2] + ' ' + m[3] : d;
+}
+/* Rupees with Indian digit grouping: 1,20,000. */
+function inr(n) { return n == null || n === '' ? '—' : Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 }); }
+function costCard(c) {
+  var k = c.cost;
+  if (!k) return '<div class="costbar card"><span class="cb-l">₹ Internal cost</span><span class="muted small">No page costs set yet. Add a monthly cost from a page’s ⋯ menu → Handler details, target… Handlers never see costs.</span></div>';
+  return '<div class="costbar card"><span class="cb-l">₹ Internal cost</span>' +
+    '<span class="cb"><b class="num">₹' + inr(k.monthly) + '</b><small>per month</small></span>' +
+    '<span class="cb"><b class="num">₹' + inr(k.toDate) + '</b><small>spent so far</small></span>' +
+    '<span class="cb"><b class="num">₹' + inr(k.planned) + '</b><small>whole campaign</small></span>' +
+    '<span class="cb"><b class="num">' + (k.perPost == null ? '—' : '₹' + inr(k.perPost)) + '</b><small>per counted post</small></span>' +
+    '<span class="muted small cb-n">' + k.pagesWithCost + ' of ' + plural(k.pages, 'page') + ' have a cost · 30-day month · only managers see this</span></div>';
 }
 function handlerLine(p) {
   if (!p.handler_name && !p.handler_phone) return '';

@@ -397,4 +397,45 @@ test('share links: counted, waiting for a manager, confirmed by pasting the real
   assert.match(C.apiHandlerSubmit(tok2, 'https://www.instagram.com/reel/DgREAL00001/').submit.error, /another page/, 'confirmed post now blocks duplicates');
 });
 
+test('internal monthly cost per page: totals, cost so far, per post; never shown to handlers', () => {
+  const b = createApp({ now: '2026-12-10 11:00:00' });
+  const C = b.ctx;
+  const id = C.apiSaveCampaign({ name: 'Cost', platform: 'Zee5', target_per_day: 1, start: '2026-12-01', end: '2026-12-30', owner: 'owner@wltd.in' });
+  C.apiAddPages(id, '@a.page\n@b.page', '', '', '₹15,000');
+  C.apiAddPages(id, '@c.page');
+  const pg = (u) => C.apiGetCampaign(id).pages.find((p) => p.username === u);
+  assert.strictEqual(pg('a.page').monthly_cost, '15000');
+  assert.strictEqual(pg('c.page').cost, null);
+  C.apiAddPostsManual(pg('a.page').id, 'https://www.instagram.com/reel/DgCOST00001/\nhttps://www.instagram.com/reel/DgCOST00002/', '2026-12-05');
+  const a = pg('a.page').cost;
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), { monthly: 15000, toDate: 5000, planned: 15000, perPost: 2500 });
+  C.apiUpdatePage(pg('c.page').id, { monthly_cost: 'Rs 9000' });
+  assert.strictEqual(pg('c.page').cost.toDate, 3000);
+  assert.throws(() => C.apiUpdatePage(pg('c.page').id, { monthly_cost: 'lots' }), /amount in rupees/);
+  const tot = C.apiGetCampaign(id).cost;
+  assert.strictEqual(tot.monthly, 39000); assert.strictEqual(tot.toDate, 13000); assert.strictEqual(tot.pagesWithCost, 3);
+  assert.strictEqual(tot.perPost, 6500);
+  C.apiUpdatePage(pg('c.page').id, { monthly_cost: '' });
+  assert.strictEqual(C.apiGetCampaign(id).cost.pagesWithCost, 2);
+  assert.match(C.apiExportCsv(id).csv, /monthly_cost_inr/);
+  const tok = pg('a.page').link.split('t=')[1];
+  b.state.user = '';
+  const h = C.apiHandlerGet(tok);
+  assert.ok(!/monthly|15000|5000|toDate|perPost/.test(JSON.stringify(h)), 'no cost on the handler page');
+});
+test('handler page gets every post, not just the last 10', () => {
+  const b = createApp({ now: '2026-12-20 11:00:00' });
+  const C = b.ctx;
+  const id = C.apiSaveCampaign({ name: 'Many', platform: 'Zee5', target_per_day: 1, start: '2026-12-01', end: '2026-12-30', owner: 'owner@wltd.in' });
+  C.apiAddPages(id, '@many.page');
+  const pid = C.apiGetCampaign(id).pages[0].id;
+  for (let d = 1; d <= 15; d++) C.apiAddPostsManual(pid, 'https://www.instagram.com/reel/DgMANY' + String(d).padStart(5, '0') + '/', '2026-12-' + String(d).padStart(2, '0'));
+  const tok = C.apiGetCampaign(id).pages[0].link.split('t=')[1];
+  b.state.user = '';
+  const h = C.apiHandlerGet(tok);
+  assert.strictEqual(h.posts.length, 15);
+  assert.strictEqual(h.recent.length, 10);
+  assert.ok(h.posts.every((p) => p.counted));
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

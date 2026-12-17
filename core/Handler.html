@@ -39,15 +39,53 @@
   .msg { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
   .msg.ok { background: var(--good-bg); color: var(--good); }
   .msg.err { background: var(--bad-bg); color: var(--bad); }
-  .recent { margin-top: 14px; }
-  .recent h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin: 0; padding: 14px 16px 6px; }
-  .recent ul { list-style: none; margin: 0; padding: 0 0 6px; }
-  .recent li { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 14px; }
-  .recent li .row1 { display: flex; justify-content: space-between; gap: 12px; }
-  .recent li .why.share { color: var(--warn); }
-  .recent li .why { color: var(--bad); font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
-  .recent li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .recent li .t { color: var(--text-2); white-space: nowrap; font-size: 13px; }
+  .head { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin: 0 0 12px; }
+  .head a.prof { color: inherit; text-decoration: none; }
+  .head .hi { font-size: 13px; color: var(--text-2); margin-top: 2px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+  .tile .k { font-size: 11.5px; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+  .tile .v { font-size: 22px; font-weight: 800; margin-top: 2px; line-height: 1.1; }
+  .tile .v small { font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .tile.bad .v { color: var(--bad); } .tile.good .v { color: var(--good); } .tile.warn .v { color: var(--warn); }
+  .mine { margin-top: 18px; }
+  .mine-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 8px; }
+  .mine-h h3 { margin: 0; font-size: 17px; }
+  .mine-h .muted { font-size: 13px; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 7px 12px;
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .chip b { font-weight: 700; color: var(--text-2); margin-left: 3px; }
+  .chip.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .chip.on b { color: inherit; opacity: .75; }
+  .day { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px; overflow: hidden; }
+  .day-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; }
+  .day-h .d { font-weight: 700; font-size: 14px; }
+  .day-h .d small { font-weight: 500; color: var(--text-2); margin-left: 4px; }
+  .cnt { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+  .cnt.good { background: var(--good-bg); color: var(--good); }
+  .cnt.warn { background: var(--warn-bg); color: var(--warn); }
+  .cnt.bad { background: var(--bad-bg); color: var(--bad); }
+  .cnt.neutral { background: var(--muted-bg); color: var(--text-2); }
+  .day.none .day-h { padding: 9px 14px; }
+  .day.none .day-h .d { font-weight: 600; color: var(--text-2); }
+  .pl { list-style: none; margin: 0; padding: 0; }
+  .pl li { border-top: 1px solid var(--border); padding: 10px 14px; font-size: 14px; }
+  .pl .r1 { display: flex; align-items: center; gap: 10px; }
+  .pl .ty { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; background: var(--muted-bg); }
+  .pl .ty.reel { background: color-mix(in srgb, var(--b-purple) 22%, transparent); }
+  .pl .ty.post { background: color-mix(in srgb, var(--b-green) 25%, transparent); }
+  .pl .ty.share { background: color-mix(in srgb, var(--b-yellow) 30%, transparent); }
+  .pl .mid { flex: 1; min-width: 0; }
+  .pl .mid a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .pl .mid .t { font-size: 12.5px; color: var(--text-2); }
+  .pl .badge { flex: none; }
+  .pl .why { color: var(--bad); font-size: 13px; margin: 6px 0 0 44px; overflow-wrap: anywhere; }
+  .pl .why.share { color: var(--warn); }
+  .pl li.rej .mid a { text-decoration: line-through; color: var(--text-2); }
+  .more { width: 100%; justify-content: center; margin-top: 4px; }
+  .empty { text-align: center; padding: 26px 16px; color: var(--text-2); font-size: 14px; }
   .center { text-align: center; padding: 60px 20px; }
   .foot { text-align: center; color: var(--text-3); font-size: 12px; margin-top: 20px; }
   .htop { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 2px 0 16px; font-weight: 800; font-size: 13px; color: var(--text-2); }
@@ -64,8 +102,9 @@
     <div class="head">
       <div class="avatar" id="avatar"></div>
       <div style="min-width:0">
-        <h1 id="username"></h1>
+        <h1><a class="prof" id="username" target="_blank" rel="noopener"></a></h1>
         <div class="muted" id="campaign"></div>
+        <div class="hi" id="hi"></div>
       </div>
     </div>
 
@@ -84,6 +123,8 @@
         <div class="sub" id="totals"></div>
       </div>
     </div>
+
+    <div class="tiles" id="tiles"></div>
 
     <form class="card form" id="form" autocomplete="off">
       <label for="url" style="font-weight:600;display:block;margin-bottom:8px">Instagram post links</label>
@@ -105,10 +146,12 @@
       <div id="msg" class="msg hidden" role="status"></div>
     </form>
 
-    <div class="card recent">
-      <h3>Last 10 submissions</h3>
-      <ul id="recent"></ul>
-    </div>
+    <section class="mine">
+      <div class="mine-h"><h3>My posts</h3><span class="muted" id="mineCount"></span></div>
+      <div class="chips" id="chips" role="tablist"></div>
+      <div id="days"></div>
+      <button class="btn more hidden" id="more" type="button">Show earlier days</button>
+    </section>
     <div class="foot">Times are India time (IST). Post on Instagram first, then paste the link here.</div>
   </div>
 </div>
@@ -119,6 +162,7 @@ var busy = false;
 
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function fmtD(d) { var p = String(d || '').split('-'); return p.length === 3 ? (+p[2]) + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1] - 1] : ''; }
 function fmtTime(ts, today) {
   if (!ts) return '';
   var d = ts.slice(0, 10), t = ts.slice(11, 16);
@@ -139,7 +183,9 @@ function render(s) {
   var st = s.stats;
   $('avatar').textContent = (s.username[0] || '?').toUpperCase();
   $('username').textContent = '@' + s.username;
-  $('campaign').textContent = (s.handler_name ? 'Hi ' + s.handler_name + ' · ' : '') + s.campaign + ' · ' + s.platform;
+  $('username').href = s.profile_url || ('https://www.instagram.com/' + s.username + '/');
+  $('campaign').textContent = s.campaign + ' · ' + s.platform;
+  $('hi').textContent = (s.handler_name ? 'Hi ' + s.handler_name.split(' ')[0] + ' 👋 · ' : '') + fmtD(s.start) + ' – ' + fmtD(s.end);
 
   var target = st.todayTarget, done = st.todayCount;
   var arc = $('arc');
@@ -164,25 +210,108 @@ function render(s) {
   else if (st.missed === 0) { badge.className = 'badge status warn'; badge.textContent = st.behind + ' more today'; }
   else { badge.className = 'badge status bad'; badge.textContent = '✕ ' + st.behind + ' post' + (st.behind === 1 ? '' : 's') + ' behind'; }
 
-  var t = 'Total ' + st.total + ' / ' + st.expected + ' expected';
+  var t = 'Target ' + st.target + ' post' + (st.target === 1 ? '' : 's') + ' a day';
   if (st.missed > 0 && st.state === 'active') t += ' · ' + st.missed + ' missed on earlier days';
-  t += ' · Target ' + st.target + '/day';
-  if (st.rejected) t += ' · ' + st.rejected + ' rejected (post only from @' + s.username + ')';
+  if (st.rejected) t += ' · post only from @' + s.username;
   $('totals').textContent = t;
 
   var closed = st.state !== 'active' || st.paused;
   $('url').disabled = closed; $('submit').disabled = closed;
 
-  $('recent').innerHTML = s.recent.length ? s.recent.map(function (r) {
-    var short = r.url.replace(/^https:\/\/www\.instagram\.com/, '');
-    var rej = r.review === 'rejected';
-    var tag = rej ? ' <span class="badge bad">Rejected</span>' : '';
-    var pendingShare = !rej && r.share && !r.review;
-    return '<li' + (rej ? ' class="rej"' : '') + '><div class="row1"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(short) + '</a>' + tag + '</span><span class="t">' + esc(fmtTime(r.at, s.today)) + '</span></div>' +
-      (rej ? '<div class="why">' + (r.note ? 'Reason: ' + esc(r.note) : 'This post does not count.') + '</div>' : '') +
-      (pendingShare ? '<div class="why share">🔗 Share link — your manager will confirm which post it is.</div>' : '') + '</li>';
-  }).join('') : '<li class="muted">No posts yet.</li>';
+  STATE = s;
+  renderPosts();
 }
+
+/* ---------- My posts: every submission, grouped by day, newest first ---------- */
+var STATE = null, FILTER = 'all', SHOWN = 7;
+var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var WK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function addDays(d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+function dayLabel(d, today) {
+  var dt = new Date(d + 'T00:00:00Z'), nice = WK[dt.getUTCDay()] + ' ' + dt.getUTCDate() + ' ' + MON[dt.getUTCMonth()];
+  if (d === today) return 'Today<small>' + nice + '</small>';
+  if (d === addDays(today, -1)) return 'Yesterday<small>' + nice + '</small>';
+  return nice + (dt.getUTCFullYear() !== +today.slice(0, 4) ? ' ' + dt.getUTCFullYear() : '');
+}
+function kind(u) { return /\/share\//.test(u) ? 'share' : (/\/(reel|reels|tv)\//.test(u) ? 'reel' : 'post'); }
+function postState(p) {
+  if (p.review === 'rejected') return 'rejected';
+  if (p.review === 'ok') return 'ok';
+  return 'review';
+}
+function renderPosts() {
+  var s = STATE, st = s.stats, posts = s.posts || [];
+  var n = { all: posts.length, ok: 0, review: 0, rejected: 0 };
+  posts.forEach(function (p) { n[postState(p)]++; });
+
+  // Stat tiles
+  var tiles = [
+    '<div class="tile"><div class="k">Posted</div><div class="v num">' + st.total + '<small> / ' + st.expected + '</small></div></div>',
+    '<div class="tile ' + (st.behind ? (st.missed ? 'bad' : 'warn') : 'good') + '"><div class="k">' + (st.behind ? 'Behind' : 'On track') + '</div><div class="v num">' + (st.behind ? st.behind : '✓') + '</div></div>',
+    n.rejected ? '<div class="tile bad"><div class="k">Rejected</div><div class="v num">' + n.rejected + '</div></div>'
+      : '<div class="tile"><div class="k">Per day</div><div class="v num">' + st.target + '</div></div>'
+  ];
+  $('tiles').innerHTML = tiles.join('');
+
+  $('mineCount').textContent = posts.length ? posts.length + ' submitted' : '';
+  var chips = [['all', 'All'], ['ok', 'Approved'], ['review', 'Being checked'], ['rejected', 'Rejected']];
+  $('chips').innerHTML = posts.length ? chips.filter(function (c) { return c[0] === 'all' || n[c[0]]; }).map(function (c) {
+    return '<button type="button" class="chip' + (FILTER === c[0] ? ' on' : '') + '" data-f="' + c[0] + '" role="tab" aria-selected="' + (FILTER === c[0]) + '">' + c[1] + '<b>' + n[c[0]] + '</b></button>';
+  }).join('') : '';
+  if (FILTER !== 'all' && !n[FILTER]) FILTER = 'all';
+
+  // Group by day
+  var byDay = {};
+  posts.forEach(function (p) { (byDay[p.date] = byDay[p.date] || []).push(p); });
+  var days = {};
+  Object.keys(byDay).forEach(function (d) { days[d] = 1; });
+  if (FILTER === 'all' && st.start <= s.today) {
+    var last = s.today < s.end ? s.today : s.end;
+    for (var d = last, guard = 0; d >= st.start && guard < 400; d = addDays(d, -1), guard++) days[d] = 1;
+  }
+  var list = Object.keys(days).sort().reverse().filter(function (d) {
+    return FILTER === 'all' || (byDay[d] || []).some(function (p) { return postState(p) === FILTER; });
+  });
+  var inRange = function (d) { return d >= st.start && d <= s.end; };
+
+  if (!posts.length && !list.length) {
+    $('days').innerHTML = '<div class="empty">No posts yet. Post on Instagram, then paste the link above.</div>';
+    $('more').classList.add('hidden'); return;
+  }
+  $('days').innerHTML = list.slice(0, SHOWN).map(function (d) {
+    var items = (byDay[d] || []).filter(function (p) { return FILTER === 'all' || postState(p) === FILTER; });
+    var counted = (byDay[d] || []).filter(function (p) { return p.counted; }).length;
+    var cls, txt;
+    if (!inRange(d)) { cls = 'neutral'; txt = 'Not counted'; }
+    else {
+      txt = counted + ' / ' + st.target;
+      cls = counted >= st.target ? 'good' : (d === s.today ? 'warn' : 'bad');
+    }
+    var head = '<div class="day-h"><span class="d">' + dayLabel(d, s.today) + '</span><span class="cnt ' + cls + '">' + (cls === 'good' ? '✓ ' : '') + txt + '</span></div>';
+    if (!items.length) return '<div class="day none">' + head + '</div>';
+    return '<div class="day">' + head + '<ul class="pl">' + items.map(postRow).join('') + '</ul></div>';
+  }).join('') || '<div class="empty">Nothing here.</div>';
+  $('more').classList.toggle('hidden', list.length <= SHOWN);
+  $('more').textContent = 'Show earlier days (' + (list.length - SHOWN) + ' more)';
+}
+function postRow(p) {
+  var k = kind(p.url), stt = postState(p);
+  var icon = { reel: '🎬', post: '🖼️', share: '🔗' }[k];
+  var label = { reel: 'Reel', post: 'Post', share: 'Share link' }[k];
+  var badge = stt === 'ok' ? '<span class="badge good">✓ Approved</span>'
+    : stt === 'rejected' ? '<span class="badge bad">✕ Rejected</span>'
+    : (p.share ? '<span class="badge warn">To confirm</span>' : '<span class="badge neutral">Checking</span>');
+  var code = shortLink(p.url).replace(/^\/(reel|reels|p|tv|share)\//, '').replace(/\/$/, '');
+  return '<li' + (stt === 'rejected' ? ' class="rej"' : '') + '><div class="r1"><span class="ty ' + k + '" title="' + label + '">' + icon + '</span>' +
+    '<div class="mid"><a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + label + ' · ' + esc(code) + '</a><div class="t">' + esc(p.at.slice(11, 16)) + ' IST</div></div>' + badge + '</div>' +
+    (stt === 'rejected' ? '<div class="why">' + (p.note ? 'Reason: ' + esc(p.note) : 'This post does not count.') + '</div>' : '') +
+    (stt === 'review' && p.share ? '<div class="why share">Your manager will confirm which post this share link is.</div>' : '') + '</li>';
+}
+$('chips').addEventListener('click', function (e) {
+  var b = e.target.closest('.chip'); if (!b) return;
+  FILTER = b.dataset.f; SHOWN = 7; renderPosts();
+});
+$('more').addEventListener('click', function () { SHOWN += 14; renderPosts(); });
 
 function showMsg(ok, text) {
   var m = $('msg');
