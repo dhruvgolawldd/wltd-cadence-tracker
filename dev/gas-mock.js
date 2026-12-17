@@ -72,7 +72,7 @@ function formatDate(d, tz, fmt) {
 /** Create a fresh app context. opts.user = signed-in email ('' = anonymous). */
 function createApp(opts = {}) {
   const ss = new Spreadsheet();
-  const state = { user: opts.user ?? 'owner@wltd.in', owner: 'owner@wltd.in', mail: [], triggers: [], fetches: [], now: opts.now || null };
+  const state = { user: opts.user ?? 'owner@wldd.in', owner: 'owner@wldd.in', mail: [], triggers: [], fetches: [], now: opts.now || null };
   const props = {};
   const ctx = {
     console,

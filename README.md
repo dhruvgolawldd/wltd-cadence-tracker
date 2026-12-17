@@ -11,7 +11,7 @@ A website for tracking how often each surrogate Instagram page posts during OTT 
 
 ## Deploy (about 5 minutes, no code)
 
-1. **Import the project.** Go to [vercel.com/new](https://vercel.com/new), log in with GitHub, and click **Import** next to `wltd-cadence-tracker`. Click **Deploy**.
+1. **Import the project.** Go to [vercel.com/new](https://vercel.com/new), log in with GitHub, and click **Import** next to this repository. Click **Deploy**.
    - The first deploy works, but the site will say *"Server not configured"* until you add the database in the next step.
 2. **Add the database.** In your Vercel project, open the **Storage** tab, click **Create Database**, choose **Neon (Serverless Postgres)**, and accept the defaults. Click **Connect** to link it to the project, keeping all environments ticked.
    - Vercel adds `DATABASE_URL` to the project automatically.
