@@ -1008,9 +1008,16 @@ function postsModal(p) {
     btn.disabled = true;
     api('apiAddPostsManual', p.id, $('#mu', o).value, $('#md', o).value).then(function (r) {
       btn.disabled = false;
-      var bad = r.results.filter(function (x) { return !x.ok; });
-      box.innerHTML = '<div class="' + (bad.length ? 'err' : 'okbox') + '" style="margin-bottom:12px"><b>' + (r.saved ? '✓ ' + plural(r.saved, 'post') + ' added' : 'Nothing added') + (bad.length ? ' · ' + bad.length + ' not added' : '') + '</b>' +
-        (bad.length ? '<ul class="mres">' + bad.map(function (x) { return '<li><b>' + esc(x.url.replace(/^https?:\/\/(www\.)?instagram\.com/i, '')) + '</b> — ' + esc(x.error) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+      var bad = r.results.filter(function (x) { return !x.ok && !x.already; });
+      var dup = r.results.filter(function (x) { return x.already; });
+      var short = function (u) { return u.replace(/\\/g, '').replace(/^https?:\/\/(www\.)?instagram\.com/i, ''); };
+      var li = function (x) { return '<li><b>' + esc(short(x.url)) + '</b> — ' + esc(x.error) + '</li>'; };
+      box.innerHTML = '<div class="' + (bad.length ? 'err' : 'okbox') + '" style="margin-bottom:12px"><b>' +
+        [r.saved ? '✓ ' + plural(r.saved, 'post') + ' added' : (dup.length && !bad.length ? '' : 'Nothing added'),
+         dup.length ? plural(dup.length, 'post') + ' already added earlier' : '',
+         bad.length ? bad.length + ' not added' : ''].filter(String).join(' · ') + '</b>' +
+        (bad.length ? '<ul class="mres">' + bad.map(li).join('') + '</ul>' : '') +
+        (dup.length ? '<div class="small" style="margin-top:6px;color:var(--text-2)">Already in this page’s list (nothing to do):</div><ul class="mres" style="color:var(--text-2)">' + dup.map(li).join('') + '</ul>' : '') + '</div>';
       $('#mu', o).value = bad.map(function (x) { return x.url; }).join('\n');
       $('#mu', o).oninput();
       if (r.saved) { load(); refresh(); }

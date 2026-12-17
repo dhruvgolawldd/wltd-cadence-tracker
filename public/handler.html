@@ -335,7 +335,7 @@ $('url').addEventListener('keydown', function (e) {
   // Enter submits a single link; with several lines it adds a new line.
   if (e.key === 'Enter' && !e.shiftKey && links().length <= 1 && $('url').value.indexOf('\n') < 0) { e.preventDefault(); $('form').requestSubmit ? $('form').requestSubmit() : $('submit').click(); }
 });
-function shortLink(u) { return u.replace(/^https?:\/\/(www\.)?instagram\.com/i, ''); }
+function shortLink(u) { return u.replace(/\\/g, '').replace(/^https?:\/\/(www\.)?instagram\.com/i, ''); }
 
 $('form').addEventListener('submit', function (ev) {
   ev.preventDefault();
@@ -367,13 +367,14 @@ $('form').addEventListener('submit', function (ev) {
     var b = s.batch; if (!b) return;
     var m = $('msg');
     m.className = 'msg ' + (b.failed ? 'err' : 'ok');
-    m.innerHTML = '<b>' + (b.saved ? '✓ ' + b.saved + ' saved' : 'Nothing saved') + (b.failed ? ' · ' + b.failed + ' not saved' : '') + '</b>' +
-      (b.failed ? '<ul>' + b.results.filter(function (x) { return !x.ok; }).map(function (x) {
+    m.innerHTML = '<b>' + [b.saved ? '✓ ' + b.saved + ' saved' : (b.already && !b.failed ? '' : 'Nothing saved'),
+        b.already ? b.already + ' already sent earlier' : '', b.failed ? b.failed + ' not saved' : ''].filter(String).join(' · ') + '</b>' +
+      (b.failed ? '<ul>' + b.results.filter(function (x) { return !x.ok && !x.already; }).map(function (x) {
         return '<li class="bad"><span>✕</span><span><b>' + esc(shortLink(x.url)) + '</b> — ' + esc(x.error) + '</span></li>';
       }).join('') + '</ul>' : '') +
       (b.shared ? '<div class="tip">🔗 ' + b.shared + ' share link' + (b.shared > 1 ? 's' : '') + ' saved — your manager will confirm ' + (b.shared > 1 ? 'them' : 'it') + '. Next time, open the post and use <b>Copy link</b> to get its own link.</div>' : '');
     // Keep only the links that failed, so they can be fixed and sent again.
-    $('url').value = b.results.filter(function (x) { return !x.ok; }).map(function (x) { return x.url; }).join('\n');
+    $('url').value = b.results.filter(function (x) { return !x.ok && !x.already; }).map(function (x) { return x.url; }).join('\n');
     grow();
   }).withFailureHandler(fail).apiHandlerSubmitMany(TOKEN, list.join('\n'));
 });

@@ -121,7 +121,7 @@ test('handler submit: validation, duplicates, username check', () => {
   let s = A.apiHandlerSubmit(t, 'https://www.instagram.com/reel/AAAAA11111/?igsh=x');
   assert.ok(s.submit.ok, s.submit.error); assert.strictEqual(s.stats.todayCount, 1);
   s = A.apiHandlerSubmit(t, 'https://www.instagram.com/reel/AAAAA11111/');
-  assert.ok(!s.submit.ok); assert.match(s.submit.error, /Already submitted/);
+  assert.ok(!s.submit.ok); assert.match(s.submit.error, /Already added for this page/);
   s = A.apiHandlerSubmit(tok('beta_page'), 'https://www.instagram.com/p/AAAAA11111/');
   assert.match(s.submit.error, /another page/);
   s = A.apiHandlerSubmit(t, 'https://www.youtube.com/watch?v=1');
@@ -336,8 +336,9 @@ test('several posts at once, for handlers and managers', () => {
   b.state.user = '';
   let s = C.apiHandlerSubmitMany(tok, 'https://www.instagram.com/reel/BULK1/\nhttps://www.instagram.com/p/BULK2/ , not-a-link\nhttps://www.instagram.com/reel/BULK1/?igsh=x\nhttps://www.instagram.com/someone.else/reel/BULK3/');
   assert.strictEqual(s.batch.saved, 2, JSON.stringify(s.batch));
-  assert.strictEqual(s.batch.failed, 3);
-  assert.match(s.batch.results[3].error, /Already submitted/);
+  assert.strictEqual(s.batch.failed, 2);
+  assert.strictEqual(s.batch.already, 1);
+  assert.match(s.batch.results[3].error, /Already added for this page/);
   assert.match(s.batch.results[4].error, /@someone\.else/);
   assert.strictEqual(s.stats.todayCount, 2);
   assert.throws(() => C.apiHandlerSubmitMany(tok, Array.from({ length: 31 }, (_, i) => 'https://www.instagram.com/p/X' + i + '/').join('\n')), /Up to 30/);
@@ -373,7 +374,7 @@ test('share links: counted, waiting for a manager, confirmed by pasting the real
   b.state.user = '';
   let s = C.apiHandlerSubmit(tok, 'https://www.instagram.com/share/BAYlp7MpoW');
   assert.ok(s.submit.ok && s.submit.share);
-  assert.match(C.apiHandlerSubmit(tok, 'https://www.instagram.com/share/reel/BAYlp7MpoW/').submit.error, /Already submitted/);
+  assert.match(C.apiHandlerSubmit(tok, 'https://www.instagram.com/share/reel/BAYlp7MpoW/').submit.error, /Already added for this page/);
   C.apiHandlerSubmit(tok, 'https://www.instagram.com/share/BAhMSdwCFi');
   C.apiHandlerSubmit(tok2, 'https://www.instagram.com/reel/Dg7wk6Uz5ez/');
   const batch = C.apiHandlerSubmitMany(tok, 'https://www.instagram.com/share/BAWhV7YeN2\nhttps://www.instagram.com/reel/DgNEWONE01/');

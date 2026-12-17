@@ -467,11 +467,12 @@ function extractLinks_(text) {
 function submitMany_(page, text, dateOverride, byManager) {
   var results = extractLinks_(text).map(function (url) {
     var r = submitPost_(page, url, dateOverride, byManager);
-    return { url: url, ok: !!r.ok, error: r.ok ? '' : r.error, share: !!r.share };
+    return { url: url, ok: !!r.ok, error: r.ok ? '' : r.error, share: !!r.share, already: !!r.already };
   });
   var saved = results.filter(function (x) { return x.ok; }).length;
   var shared = results.filter(function (x) { return x.ok && x.share; }).length;
-  return { results: results, saved: saved, failed: results.length - saved, shared: shared };
+  var already = results.filter(function (x) { return x.already; }).length;
+  return { results: results, saved: saved, failed: results.length - saved - already, already: already, shared: shared };
 }
 
 /** Handler: several links at once. */
@@ -606,6 +607,14 @@ function apiHandlerSubmit(token, url) {
   return state;
 }
 
+/** '2026-12-17 11:55:03' → '17 Dec, 11:55 IST'. */
+function fmtDayTime_(ts) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(String(ts || ''));
+  if (!m) return String(ts || '');
+  var mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[2] - 1];
+  return (+m[3]) + ' ' + mon + (m[4] ? ', ' + m[4] + ':' + m[5] + ' IST' : '');
+}
+
 /** Shared by handler submit and manager manual add. Returns {ok, error?, message?}. */
 function submitPost_(page, rawUrl, dateOverride, byManager) {
   var c = db_find_('campaigns', page.campaign_id);
@@ -627,11 +636,10 @@ function submitPost_(page, rawUrl, dateOverride, byManager) {
     var all = db_all_('posts');
     for (var i = 0; i < all.length; i++) {
       if (ig_shortcode(all[i].post_url) === r.shortcode) {
-        return {
-          ok: false, error: all[i].page_id === page.id
-            ? 'Already submitted on ' + all[i].date + '.'
-            : 'This post was already submitted for another page.'
-        };
+        if (all[i].page_id === page.id) {
+          return { ok: false, already: true, error: 'Already added for this page on ' + fmtDayTime_(all[i].submitted_at) + ' — it is already counted.' };
+        }
+        return { ok: false, error: 'This post was already submitted for another page.' };
       }
     }
     var now = cad_now_();
