@@ -3,7 +3,8 @@
 The dashboard is in daily use. Never push to `main` and never deploy to production without the owner's go-ahead.
 
 1. Work on a branch (`claude/<topic>`), commit there, and open a pull request into `main`.
-2. Deploy a test copy from the branch: `vercel deploy --yes --scope wldd3` (no `--prod`). Give the preview URL with the PR.
+2. Deploy a test copy from the branch: `vercel deploy --yes --scope wldd3` (no `--prod`). Then point the fixed test address at it:
+   `vercel alias set <preview-url> wldd-satellites-test.vercel.app --scope wldd3`, and give https://wldd-satellites-test.vercel.app with the PR.
 3. Test copies (Vercel "Preview") use the separate test database (`TEST_DATABASE_URL`, Neon store
    `wldd-satellites-test-db`), never the live one — see `lib/db.js`. An empty test database fills itself
    with demo data; sign in with owner@wltd.in / demo-password.
