@@ -348,5 +348,18 @@ test('several posts at once, for handlers and managers', () => {
   const posts = C.apiPagePosts(pg('other.page').id).posts;
   assert.ok(posts.every((x) => x.date === '2026-12-02' && x.review === 'ok'));
 });
+test('links copied with Markdown escapes, brackets or quotes are accepted; share links get a clear message', () => {
+  const ok = (u, code, user) => { const r = ctx.ig_parsePostUrl(u); assert.ok(r.ok, u + ' ' + r.error); assert.strictEqual(r.shortcode, code); if (user !== undefined) assert.strictEqual(r.username, user); };
+  ok('https\\://www\\.instagram.com/p/Dg1jCuNzEtv/', 'Dg1jCuNzEtv');
+  ok('https\\://www\\.instagram.com/p/Dg2ePYuzdh\\_/', 'Dg2ePYuzdh_');
+  ok('https\\://www\\.instagram.com/reel/Dg71aANTpz9/?bqrl=cnd4YmMwN2o3bjZv', 'Dg71aANTpz9');
+  ok('https\\://www\\.instagram.com/reel/Dg7l5YZzVjP/?cnvx=MWJ6dGcwa2VvZXF0bA==', 'Dg7l5YZzVjP');
+  ok('<https://www.instagram.com/reel/DhA0O7Ozsp-/>', 'DhA0O7Ozsp-');
+  ok('[my reel](https://www.instagram.com/some\\_page/reel/DhAOdC6z5fx/)', 'DhAOdC6z5fx', 'some_page');
+  ok('"https://www.instagram.com/p/DhAMNnlz_Ix/",', 'DhAMNnlz_Ix');
+  const sh = ctx.ig_parsePostUrl('https\\://www\\.instagram.com/share/\\_zixUuI-Y');
+  assert.ok(!sh.ok); assert.match(sh.error, /share link/);
+  assert.strictEqual(ctx.ig_parseProfile('https\\://www\\.instagram.com/foo\\_bar/').username, 'foo_bar');
+});
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
