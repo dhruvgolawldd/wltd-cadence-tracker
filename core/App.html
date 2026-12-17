@@ -529,7 +529,11 @@ function targetForm(c, p) {
  */
 function reviewCtl(x) {
   var st = x.review || '';
-  var h = '<div class="rv" data-pid="' + esc(x.id) + '" data-st="' + esc(st) + '" data-note="' + esc(x.note || '') + '">';
+  var url = x.post_url || x.url || '';
+  var h = '<div class="rv" data-pid="' + esc(x.id) + '" data-st="' + esc(st) + '" data-note="' + esc(x.note || '') + '" data-share="' + (x.share ? '1' : '') + '" data-url="' + esc(url) + '">';
+  if (x.share) h += '<div class="shr"><div class="small"><b>🔗 Share link</b> — Instagram hides which post this is. Open it, then paste the post’s own link to confirm.</div>' +
+    '<div class="shr-row"><a class="btn sm" href="' + esc(url) + '" target="_blank" rel="noopener">Open ↗</a><input class="input sh-in" placeholder="https://www.instagram.com/reel/…" spellcheck="false"><button class="btn sm primary" data-rv="resolve">Confirm</button></div>' +
+    '<div class="small rvn sh-err hidden"></div></div>';
   if (st === 'ok') h += '<div class="rvs"><span class="badge good">✓ Approved</span><button class="btn sm danger" data-rv="rej">✕ Reject</button></div>';
   else if (st === 'rejected') h += '<div class="rvs"><span class="badge bad">✕ Rejected</span><button class="btn sm" data-rv="ok">✓ Approve</button></div>' +
     (x.note ? '<div class="small rvn">Reason: ' + esc(x.note) + '</div>' : '');
@@ -537,10 +541,31 @@ function reviewCtl(x) {
   return h + '</div>';
 }
 function bindReview(box, onChange) {
+  box.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.classList.contains('sh-in')) { e.preventDefault(); e.target.closest('.rv').querySelector('[data-rv="resolve"]').click(); }
+  });
   box.addEventListener('click', function (e) {
     var b = e.target.closest('[data-rv]'); if (!b || !box.contains(b)) return;
     var rv = b.closest('.rv'), a = b.dataset.rv;
-    var cur = { id: rv.dataset.pid, review: rv.dataset.st, note: rv.dataset.note };
+    var cur = { id: rv.dataset.pid, review: rv.dataset.st, note: rv.dataset.note, share: !!rv.dataset.share, url: rv.dataset.url };
+    if (a === 'resolve') {
+      var inp = rv.querySelector('.sh-in'), err = rv.querySelector('.sh-err');
+      if (!inp.value.trim()) { inp.focus(); return; }
+      b.disabled = true;
+      api('apiResolveSharePost', cur.id, inp.value.trim()).then(function (res) {
+        b.disabled = false;
+        if (!res.ok) { err.textContent = res.error; err.classList.remove('hidden'); return; }
+        var nx = { id: cur.id, review: 'ok', note: '', share: false, url: res.url };
+        var holder = rv.closest('.rcard, .dpost, td');
+        var w = document.createElement('div'); w.innerHTML = reviewCtl(nx);
+        var fresh = w.firstChild; rv.replaceWith(fresh);
+        var slot = holder && holder.querySelector('.igslot');
+        if (slot) { slot.outerHTML = igBlock(res.url); igProcess(); }
+        toast('Confirmed and approved');
+        if (onChange) onChange(fresh, nx, cur);
+      }).catch(function (e2) { b.disabled = false; fail(e2); });
+      return;
+    }
     if (a === 'rej') {
       rv.innerHTML = '<textarea class="input rvt" rows="2" maxlength="300" placeholder="Reason for rejection (the handler will see this)"></textarea>' +
         '<div class="rvs rvb"><button class="btn sm danger" data-rv="rejgo">Reject post</button><button class="btn sm ghost" data-rv="cancel">Cancel</button></div>';
@@ -552,7 +577,7 @@ function bindReview(box, onChange) {
     if (a === 'rejgo' && !note) { var t = rv.querySelector('textarea'); t.classList.add('bad'); t.placeholder = 'Please write a reason for the handler'; t.focus(); return; }
     b.disabled = true;
     api('apiReviewPost', cur.id, decision, note).then(function () {
-      var nx = { id: cur.id, review: decision, note: note };
+      var nx = { id: cur.id, review: decision, note: note, share: cur.share, url: cur.url };
       var wrap = document.createElement('div'); wrap.innerHTML = reviewCtl(nx);
       var fresh = wrap.firstChild; rv.replaceWith(fresh);
       toast(decision === 'ok' ? 'Approved' : 'Rejected');
@@ -596,7 +621,7 @@ function postsModal(p) {
       }).join('') + '</tbody></table>' : '<div class="empty">No posts yet.</div>';
     }).catch(fail);
   }
-  bindReview($('#plx', o), function () { refresh(); });
+  bindReview($('#plx', o), function (el, nx, prev) { if (prev.share && !nx.share) load(); refresh(); });
   $('#plx', o).onclick = function (e) {
     var b = e.target.closest('[data-a]'); if (!b) return;
     var tr = b.closest('tr'), id = tr.dataset.id, a = b.dataset.a;
@@ -631,8 +656,11 @@ function postsModal(p) {
 
 /* Instagram's official embed: shows the post with its account name, in the manager's browser. */
 function igBlock(url) {
-  return '<blockquote class="instagram-media" data-instgrm-permalink="' + esc(url) + '" data-instgrm-version="14" style="background:#fff;border:1px solid var(--border);border-radius:10px;margin:0;max-width:100%;min-width:0;width:100%;padding:0">' +
-    '<a href="' + esc(url) + '" target="_blank" rel="noopener" style="display:block;padding:16px;text-align:center">Loading post… (open on Instagram)</a></blockquote>';
+  if (/instagram\.com\/share\//i.test(url)) {
+    return '<div class="igslot"><div class="shareph">🔗 Share link — no preview until it is confirmed.<br><a href="' + esc(url) + '" target="_blank" rel="noopener">Open on Instagram ↗</a></div></div>';
+  }
+  return '<div class="igslot"><blockquote class="instagram-media" data-instgrm-permalink="' + esc(url) + '" data-instgrm-version="14" style="background:#fff;border:1px solid var(--border);border-radius:10px;margin:0;max-width:100%;min-width:0;width:100%;padding:0">' +
+    '<a href="' + esc(url) + '" target="_blank" rel="noopener" style="display:block;padding:16px;text-align:center">Loading post… (open on Instagram)</a></blockquote></div>';
 }
 var igScript = null;
 function igProcess() {

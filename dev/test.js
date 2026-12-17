@@ -348,7 +348,7 @@ test('several posts at once, for handlers and managers', () => {
   const posts = C.apiPagePosts(pg('other.page').id).posts;
   assert.ok(posts.every((x) => x.date === '2026-12-02' && x.review === 'ok'));
 });
-test('links copied with Markdown escapes, brackets or quotes are accepted; share links get a clear message', () => {
+test('links copied with Markdown escapes, brackets or quotes are accepted; share links are accepted', () => {
   const ok = (u, code, user) => { const r = ctx.ig_parsePostUrl(u); assert.ok(r.ok, u + ' ' + r.error); assert.strictEqual(r.shortcode, code); if (user !== undefined) assert.strictEqual(r.username, user); };
   ok('https\\://www\\.instagram.com/p/Dg1jCuNzEtv/', 'Dg1jCuNzEtv');
   ok('https\\://www\\.instagram.com/p/Dg2ePYuzdh\\_/', 'Dg2ePYuzdh_');
@@ -358,8 +358,42 @@ test('links copied with Markdown escapes, brackets or quotes are accepted; share
   ok('[my reel](https://www.instagram.com/some\\_page/reel/DhAOdC6z5fx/)', 'DhAOdC6z5fx', 'some_page');
   ok('"https://www.instagram.com/p/DhAMNnlz_Ix/",', 'DhAMNnlz_Ix');
   const sh = ctx.ig_parsePostUrl('https\\://www\\.instagram.com/share/\\_zixUuI-Y');
-  assert.ok(!sh.ok); assert.match(sh.error, /share link/);
+  assert.ok(sh.ok && sh.share); assert.strictEqual(sh.url, 'https://www.instagram.com/share/_zixUuI-Y/');
+  assert.strictEqual(ctx.ig_parsePostUrl('instagram.com/share/reel/BAYlp7MpoW?igsh=x').url, 'https://www.instagram.com/share/BAYlp7MpoW/');
   assert.strictEqual(ctx.ig_parseProfile('https\\://www\\.instagram.com/foo\\_bar/').username, 'foo_bar');
+});
+test('share links: counted, waiting for a manager, confirmed by pasting the real link', () => {
+  const b = createApp({ now: '2026-12-03 11:00:00' });
+  const C = b.ctx;
+  const id = C.apiSaveCampaign({ name: 'S', platform: 'Zee5', target_per_day: 3, start: '2026-12-01', end: '2026-12-31', owner: 'owner@wltd.in' });
+  C.apiAddPages(id, '@share.page\n@other.page');
+  const pages = C.apiGetCampaign(id).pages;
+  const pg = (u) => pages.find((p) => p.username === u);
+  const tok = pg('share.page').link.split('t=')[1], tok2 = pg('other.page').link.split('t=')[1];
+  b.state.user = '';
+  let s = C.apiHandlerSubmit(tok, 'https://www.instagram.com/share/BAYlp7MpoW');
+  assert.ok(s.submit.ok && s.submit.share);
+  assert.match(C.apiHandlerSubmit(tok, 'https://www.instagram.com/share/reel/BAYlp7MpoW/').submit.error, /Already submitted/);
+  C.apiHandlerSubmit(tok, 'https://www.instagram.com/share/BAhMSdwCFi');
+  C.apiHandlerSubmit(tok2, 'https://www.instagram.com/reel/Dg7wk6Uz5ez/');
+  const batch = C.apiHandlerSubmitMany(tok, 'https://www.instagram.com/share/BAWhV7YeN2\nhttps://www.instagram.com/reel/DgNEWONE01/');
+  assert.strictEqual(batch.batch.shared, 1);
+  assert.ok(C.apiHandlerGet(tok).recent.some((r) => r.share && r.review === ''));
+  b.state.user = 'owner@wltd.in';
+  assert.strictEqual(C.apiGetCampaign(id).pages.find((p) => p.username === 'share.page').stats.total, 4, 'share links count meanwhile');
+  const q = C.apiReviewQueue(id).posts.filter((x) => x.share);
+  assert.strictEqual(q.length, 3);
+  const first = q.find((x) => x.post_url.includes('BAYlp7MpoW'));
+  assert.match(C.apiResolveSharePost(first.id, 'https://www.instagram.com/share/other1').error, /share link too/);
+  assert.match(C.apiResolveSharePost(first.id, 'https://www.instagram.com/someone/reel/DgXXXXXXXX1/').error, /@someone/);
+  assert.match(C.apiResolveSharePost(first.id, 'https://www.instagram.com/p/Dg7wk6Uz5ez/').error, /already counted for @other\.page/);
+  const ok = C.apiResolveSharePost(first.id, 'https\\://www\\.instagram.com/share.page/reel/DgREAL00001/?igsh=1');
+  assert.ok(ok.ok, JSON.stringify(ok)); assert.strictEqual(ok.url, 'https://www.instagram.com/reel/DgREAL00001/');
+  const after = C.apiPagePosts(pg('share.page').id).posts.find((x) => x.id === first.id);
+  assert.strictEqual(after.review, 'ok'); assert.strictEqual(after.share, false);
+  assert.throws(() => C.apiResolveSharePost(first.id, 'https://www.instagram.com/p/DgREAL00002/'), /already has its own link/);
+  b.state.user = '';
+  assert.match(C.apiHandlerSubmit(tok2, 'https://www.instagram.com/reel/DgREAL00001/').submit.error, /another page/, 'confirmed post now blocks duplicates');
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

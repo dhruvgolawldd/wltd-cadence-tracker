@@ -67,6 +67,8 @@ function withLock_(fn) {
  * Posts that count toward cadence. review: '' = not reviewed yet, 'ok' = approved,
  * 'rejected' = a manager marked it as not this page's post (never counts).
  */
+function isShare_(url) { return /instagram\.com\/share\//i.test(String(url || '')); }
+
 function countable_(posts) {
   var onlyApproved = String(cfg_get_().count_only_approved).toLowerCase() === 'on';
   return posts.filter(function (p) { return p.review === 'ok' || (!onlyApproved && p.review !== 'rejected'); });
@@ -371,7 +373,7 @@ function apiPagePosts(pageId) {
   var p = pageForManager_(u, pageId);
   var posts = db_all_('posts').filter(function (x) { return x.page_id === pageId; })
     .sort(function (a, b) { return a.submitted_at < b.submitted_at ? 1 : -1; })
-    .map(function (x) { return { id: x.id, post_url: x.post_url, submitted_at: x.submitted_at, date: x.date, review: x.review || '', note: x.review_note || '' }; });
+    .map(function (x) { return { id: x.id, post_url: x.post_url, submitted_at: x.submitted_at, date: x.date, review: x.review || '', note: x.review_note || '', share: isShare_(x.post_url) }; });
   return { username: p.username, posts: posts };
 }
 
@@ -383,7 +385,7 @@ function apiReviewQueue(campaignId) {
   db_all_('pages').forEach(function (p) { if (p.campaign_id === c.id) pages[p.id] = p; });
   var posts = db_all_('posts').filter(function (x) { return pages[x.page_id] && !x.review; })
     .sort(function (a, b) { return a.submitted_at < b.submitted_at ? 1 : -1; })
-    .map(function (x) { return { id: x.id, post_url: x.post_url, submitted_at: x.submitted_at, date: x.date, username: pages[x.page_id].username }; });
+    .map(function (x) { return { id: x.id, post_url: x.post_url, submitted_at: x.submitted_at, date: x.date, username: pages[x.page_id].username, share: isShare_(x.post_url) }; });
   return { campaign: c.name, posts: posts };
 }
 
@@ -409,6 +411,34 @@ function apiApproveAll(campaignId) {
       .forEach(function (x) { db_update_('posts', x.id, { review: 'ok' }); n++; });
   });
   return n;
+}
+
+/**
+ * A manager opened a share link and pastes the post's own link: swap it in, so
+ * duplicate checks, the page-name check and the preview work again. Confirming also approves it.
+ */
+function apiResolveSharePost(postId, realUrl) {
+  var u = auth_manager_();
+  var post = db_find_('posts', postId);
+  if (!post) throw new Error('Post not found.');
+  var page = pageForManager_(u, post.page_id);
+  if (!ig_parsePostUrl(post.post_url).share) throw new Error('This post already has its own link.');
+  var r = ig_parsePostUrl(realUrl);
+  if (!r.ok) return { ok: false, error: r.error };
+  if (r.share) return { ok: false, error: 'That is a share link too. Open it and copy the address from the post itself (it has /p/ or /reel/).' };
+  if (r.username && r.username !== String(page.username).toLowerCase()) {
+    return { ok: false, error: 'That post is from @' + r.username + ', not @' + page.username + '. Reject it instead.' };
+  }
+  return withLock_(function () {
+    db_invalidate_('posts');
+    var dup = db_all_('posts').filter(function (x) { return x.id !== post.id && ig_shortcode(x.post_url) === r.shortcode; })[0];
+    if (dup) {
+      var dp = db_find_('pages', dup.page_id);
+      return { ok: false, duplicate: true, error: 'That post is already counted' + (dp ? ' for @' + dp.username : '') + ' (' + dup.date + '). Reject this one so it is not counted twice.' };
+    }
+    db_update_('posts', post.id, { post_url: r.url, review: 'ok', review_note: '' });
+    return { ok: true, url: r.url };
+  });
 }
 
 function apiDeletePost(postId) {
@@ -437,10 +467,11 @@ function extractLinks_(text) {
 function submitMany_(page, text, dateOverride, byManager) {
   var results = extractLinks_(text).map(function (url) {
     var r = submitPost_(page, url, dateOverride, byManager);
-    return { url: url, ok: !!r.ok, error: r.ok ? '' : r.error };
+    return { url: url, ok: !!r.ok, error: r.ok ? '' : r.error, share: !!r.share };
   });
   var saved = results.filter(function (x) { return x.ok; }).length;
-  return { results: results, saved: saved, failed: results.length - saved };
+  var shared = results.filter(function (x) { return x.ok && x.share; }).length;
+  return { results: results, saved: saved, failed: results.length - saved, shared: shared };
 }
 
 /** Handler: several links at once. */
@@ -551,7 +582,7 @@ function handlerState_(page) {
   var stats = cad_computePage(page, c, countable_(posts), today);
   stats.rejected = posts.filter(function (p) { return p.review === 'rejected'; }).length;
   var recent = posts.slice().sort(function (a, b) { return a.submitted_at < b.submitted_at ? 1 : -1; })
-    .slice(0, 10).map(function (p) { return { url: p.post_url, at: p.submitted_at, date: p.date, review: p.review || '', note: p.review === 'rejected' ? (p.review_note || '') : '' }; });
+    .slice(0, 10).map(function (p) { return { url: p.post_url, at: p.submitted_at, date: p.date, review: p.review || '', note: p.review === 'rejected' ? (p.review_note || '') : '', share: isShare_(p.post_url) }; });
   return {
     ok: true, username: page.username, profile_url: page.profile_url, handler_name: page.handler_name || '', campaign: c.name, platform: c.platform,
     start: c.start, end: c.end, today: today, stats: stats, recent: recent
@@ -608,6 +639,7 @@ function submitPost_(page, rawUrl, dateOverride, byManager) {
     // Auto-approve when the link itself names this page, or a manager added it.
     var review = byManager || (r.username && r.username === String(page.username).toLowerCase()) ? 'ok' : '';
     db_insert_('posts', [{ id: db_newId_('x'), page_id: page.id, post_url: r.url, submitted_at: now, date: date, review: review }]);
+    if (r.share) return { ok: true, share: true, message: 'Saved. This is a share link, so your manager will confirm which post it is.' };
     return { ok: true, message: 'Saved. Thank you!' };
   });
 }

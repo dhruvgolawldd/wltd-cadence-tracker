@@ -148,6 +148,12 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .row { display: flex; gap: 8px; align-items: flex-start; }
   .submit { width: 100%; height: 48px; font-size: 16px; margin-top: 10px; justify-content: center; }
   textarea#url { resize: none; overflow: hidden; min-height: 48px; padding-top: 13px; padding-bottom: 13px; line-height: 1.35; font-size: 16px; }
+  .howto { margin-top: 8px; font-size: 13px; color: var(--text-2); }
+  .howto summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+  .howto ol { margin: 8px 0 6px; padding-left: 20px; }
+  .howto p { margin: 0; }
+  .howto code { font-size: 12px; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+  .msg .tip { margin-top: 6px; font-size: 13px; color: var(--text-2); }
   .hint { font-size: 12.5px; color: var(--text-2); margin-top: 6px; }
   .msg ul { margin: 6px 0 0; padding: 0; list-style: none; }
   .msg li { display: flex; gap: 6px; padding: 3px 0; font-size: 13px; overflow-wrap: anywhere; }
@@ -161,6 +167,7 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
   .recent ul { list-style: none; margin: 0; padding: 0 0 6px; }
   .recent li { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 14px; }
   .recent li .row1 { display: flex; justify-content: space-between; gap: 12px; }
+  .recent li .why.share { color: var(--warn); }
   .recent li .why { color: var(--bad); font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
   .recent li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .recent li .t { color: var(--text-2); white-space: nowrap; font-size: 13px; }
@@ -208,6 +215,15 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
         <button type="button" class="btn icon hidden" id="paste" title="Paste" style="height:48px;width:48px">📋</button>
       </div>
       <div class="hint" id="hint">Got several posts? Paste one link per line (up to 30).</div>
+      <details class="howto"><summary>How to copy the right link</summary>
+        <ol>
+          <li>Open your post or reel in Instagram.</li>
+          <li>Tap the <b>paper-plane</b> (share) button, or <b>⋯</b>.</li>
+          <li>Tap <b>Copy link</b> and paste it here.</li>
+        </ol>
+        <p>The best link has <b>/reel/</b> or <b>/p/</b> in it, like <code>instagram.com/reel/Dg7wk6Uz5ez/</code>.
+        Links with <b>/share/</b> are accepted too, but your manager has to confirm them — if you can, open the post and copy its own link instead.</p>
+      </details>
       <button class="btn primary submit" id="submit" type="submit">Submit post</button>
       <div id="msg" class="msg hidden" role="status"></div>
     </form>
@@ -284,8 +300,10 @@ function render(s) {
     var short = r.url.replace(/^https:\/\/www\.instagram\.com/, '');
     var rej = r.review === 'rejected';
     var tag = rej ? ' <span class="badge bad">Rejected</span>' : '';
+    var pendingShare = !rej && r.share && !r.review;
     return '<li' + (rej ? ' class="rej"' : '') + '><div class="row1"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(short) + '</a>' + tag + '</span><span class="t">' + esc(fmtTime(r.at, s.today)) + '</span></div>' +
-      (rej ? '<div class="why">' + (r.note ? 'Reason: ' + esc(r.note) : 'This post does not count.') + '</div>' : '') + '</li>';
+      (rej ? '<div class="why">' + (r.note ? 'Reason: ' + esc(r.note) : 'This post does not count.') + '</div>' : '') +
+      (pendingShare ? '<div class="why share">🔗 Share link — your manager will confirm which post it is.</div>' : '') + '</li>';
   }).join('') : '<li class="muted">No posts yet.</li>';
 }
 
@@ -338,6 +356,7 @@ $('form').addEventListener('submit', function (ev) {
       render(s); done();
       if (s.submit) {
         showMsg(s.submit.ok, s.submit.ok ? '✓ ' + s.submit.message : s.submit.error);
+        if (s.submit.ok && s.submit.share) $('msg').insertAdjacentHTML('beforeend', '<div class="tip">Next time, open the post and use <b>Copy link</b> to get its own link (with /reel/ or /p/).</div>');
         if (s.submit.ok) { $('url').value = ''; grow(); }
       }
     }).withFailureHandler(fail).apiHandlerSubmit(TOKEN, list[0]);
@@ -351,7 +370,8 @@ $('form').addEventListener('submit', function (ev) {
     m.innerHTML = '<b>' + (b.saved ? '✓ ' + b.saved + ' saved' : 'Nothing saved') + (b.failed ? ' · ' + b.failed + ' not saved' : '') + '</b>' +
       (b.failed ? '<ul>' + b.results.filter(function (x) { return !x.ok; }).map(function (x) {
         return '<li class="bad"><span>✕</span><span><b>' + esc(shortLink(x.url)) + '</b> — ' + esc(x.error) + '</span></li>';
-      }).join('') + '</ul>' : '');
+      }).join('') + '</ul>' : '') +
+      (b.shared ? '<div class="tip">🔗 ' + b.shared + ' share link' + (b.shared > 1 ? 's' : '') + ' saved — your manager will confirm ' + (b.shared > 1 ? 'them' : 'it') + '. Next time, open the post and use <b>Copy link</b> to get its own link.</div>' : '');
     // Keep only the links that failed, so they can be fixed and sent again.
     $('url').value = b.results.filter(function (x) { return !x.ok; }).map(function (x) { return x.url; }).join('\n');
     grow();

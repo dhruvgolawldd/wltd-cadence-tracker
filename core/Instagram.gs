@@ -28,13 +28,14 @@ function ig_parsePostUrl(raw) {
   var s = ig_cleanLink_(raw);
   if (!s) return { ok: false, error: 'Paste the Instagram post link.' };
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  // instagram.com/share/CODE (or /share/reel/CODE): a redirect that hides the post's code.
+  // Accepted, flagged share:true, so a manager confirms which post it is.
+  var sm = s.match(/^https?:\/\/(?:www\.|m\.)?instagram\.com\/share\/(?:(?:p|reel|reels|tv)\/)?([A-Za-z0-9_-]{5,64})\/?(?:[?#].*)?$/i);
+  if (sm) return { ok: true, share: true, shortcode: 'share:' + sm[1], url: 'https://www.instagram.com/share/' + sm[1] + '/', username: '' };
   var m = s.match(/^https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:([A-Za-z0-9._]{1,30})\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]{5,64})\/?(?:[?#].*)?$/i);
   if (!m) {
     if (!/^https?:\/\/(?:www\.|m\.)?instagram\.com\//i.test(s)) {
       return { ok: false, error: 'That is not an instagram.com link.' };
-    }
-    if (/^https?:\/\/(?:www\.|m\.)?instagram\.com\/share\//i.test(s)) {
-      return { ok: false, error: 'This is a share link, which does not show which post it is. Open it, then copy the post\'s own link (it has /p/ or /reel/ in it).' };
     }
     return { ok: false, error: 'Paste the link of a post or reel (it contains /p/ or /reel/), not a profile or story.' };
   }

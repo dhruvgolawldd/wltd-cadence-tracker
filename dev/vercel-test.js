@@ -212,6 +212,31 @@ test('batch submit: a post already counted in another campaign is refused, the r
   assert.strictEqual(r2.body.result.batch.saved, 2);
 });
 
+test('share links: unique across campaigns in the database; confirm swaps in the real link', async () => {
+  freshDb();
+  const boss = {};
+  await call('signup', [{ name: 'Boss', email: 'boss@wldd.in', password: 'longenough' }], boss);
+  const mk = async (name) => (await call('apiSaveCampaign', [{ name, platform: 'Netflix', target_per_day: 3, start: today, end: today, owner: 'boss@wldd.in' }], boss)).body.result;
+  const c1 = await mk('One'), c2 = await mk('Two');
+  await call('apiAddPages', [c1, '@first.page'], boss);
+  await call('apiAddPages', [c2, '@second.page'], boss);
+  const tok = async (c) => (await call('apiGetCampaign', [c], boss)).body.result.pages[0].link.split('t=')[1];
+  const t1 = await tok(c1), t2 = await tok(c2);
+  assert.ok((await call('apiHandlerSubmit', [t1, 'https://www.instagram.com/share/BAYlp7MpoW'])).body.result.submit.share);
+  const dup = await call('apiHandlerSubmit', [t2, 'https://www.instagram.com/share/reel/BAYlp7MpoW/']);
+  assert.ok(dup.body.result, JSON.stringify(dup.body));
+  assert.match(dup.body.result.submit.error, /another page/);
+  const b = (await call('apiHandlerSubmitMany', [t2, 'https://www.instagram.com/share/BAYlp7MpoW\nhttps://www.instagram.com/share/BAhMSdwCFi'])).body.result.batch;
+  assert.strictEqual(b.saved, 1); assert.strictEqual(b.shared, 1);
+  const q = (await call('apiReviewQueue', [c1], boss)).body.result.posts;
+  assert.ok(q[0].share);
+  const r = await call('apiResolveSharePost', [q[0].id, 'https://www.instagram.com/reel/DgREALCODE1/'], boss);
+  assert.strictEqual(r.body.result.ok, true, JSON.stringify(r.body));
+  const posts = (await call('apiPagePosts', [(await call('apiGetCampaign', [c1], boss)).body.result.pages[0].id], boss)).body.result.posts;
+  assert.strictEqual(posts[0].post_url, 'https://www.instagram.com/reel/DgREALCODE1/');
+  assert.match((await call('apiHandlerSubmit', [t2, 'https://www.instagram.com/p/DgREALCODE1/'])).body.result.submit.error, /another page/);
+});
+
 (async () => {
   const quiet = console.log; console.log = (...a) => { if (!/mail skipped/.test(a[0])) quiet(...a); };
   for (const [name, fn] of tests) {
