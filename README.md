@@ -29,7 +29,7 @@ The old address `wltd-cadence-tracker.vercel.app` still serves the same site, so
 | Variable (Vercel → Settings → Environment Variables) | What it does |
 |---|---|
 | `CRON_SECRET` | any random text. It turns on the daily summary at **9 PM IST**. |
-| `RESEND_API_KEY`, `MAIL_FROM` | send the daily summary by email (free key at resend.com) |
+| `RESEND_API_KEY`, `MAIL_FROM` | send emails: the daily summary, and the "Forgot password?" codes (free key at resend.com). Codes need **both**, and `MAIL_FROM` must be on a domain verified in Resend |
 | `ALLOWED_DOMAIN` | only allow sign-ups from e.g. `wldd.in` emails. You can also set this in the app. |
 | `ADMINS` | extra admin emails, separated by commas |
 
@@ -47,6 +47,8 @@ Redeploy after changing any variable. Vercel also redeploys automatically whenev
 4. Each page's **⋯** menu lets you view, add or delete posts, change the target or start date, pause or resume the page, **regenerate its link** (the old link stops working), or remove it.
 5. **⇩ Export** downloads a per-page report CSV or a CSV of every post. Both open in Excel or Google Sheets.
 6. Click your name at the top to change your password.
+
+**Forgot password?** on the sign-in screen emails a 6-digit code (10 minutes, 5 tries) to set a new password. Until email is set up, it tells people to ask an admin.
 
 **Admins** can open **⚙ Team & settings** to:
 - see or regenerate the team code
@@ -93,6 +95,7 @@ When `CRON_SECRET` is set, a Vercel Cron job runs daily at 21:00 IST. It emails 
 | `posts` | id, page_id, post_url, submitted_at, date |
 | `config` | key, value, notes (settings) |
 | `users` | email, name, password_hash (scrypt), is_admin, created_at |
+| `password_codes` | "Forgot password?" codes (hashed), expiry, tries and send limits |
 
 You can browse the data in the Neon console (Vercel → Storage → your database → **Open in Neon**). For spreadsheets, use **⇩ Export**.
 

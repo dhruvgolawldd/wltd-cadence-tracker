@@ -318,43 +318,77 @@ label.field > span { display: block; font-size: 12px; font-weight: 600; color: v
     <div class="seg" id="ltabs" style="display:flex;margin-bottom:16px"><button type="button" data-m="in" class="on" style="flex:1">Sign in</button><button type="button" data-m="up" style="flex:1">Create account</button></div>
     <label class="field lup hidden"><span>Your name</span><input class="input" id="lname" autocomplete="name"></label>
     <label class="field"><span>Work email</span><input class="input" id="lemail" type="email" autocomplete="email" required></label>
-    <label class="field"><span>Password</span><input class="input" id="lpass" type="password" autocomplete="current-password" required minlength="8"></label>
+    <div id="lsent" class="note hidden" style="margin-bottom:14px"></div>
+    <label class="field lotp hidden"><span>6-digit code</span><input class="input" id="lotp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" style="letter-spacing:.3em;font-size:18px"></label>
+    <label class="field" id="lpassf"><span id="lpassl">Password</span><input class="input" id="lpass" type="password" autocomplete="current-password" required minlength="8"></label>
     <label class="field lup lcode hidden"><span>Team code (ask your admin)</span><input class="input" id="lcode" autocomplete="off" style="text-transform:uppercase;letter-spacing:.08em"></label>
     <div id="lerr" class="err hidden"></div>
     <button class="btn primary" id="lgo" type="submit" style="width:100%;justify-content:center;height:42px">Sign in</button>
+    <div style="display:flex;justify-content:center;gap:8px;margin-top:10px"><button type="button" class="btn sm ghost" id="lforgot">Forgot password?</button><button type="button" class="btn sm ghost hidden" id="lagain">Send a new code</button><button type="button" class="btn sm ghost hidden" id="lback">Back to sign in</button></div>
     <p class="muted small" style="margin:16px 0 0;text-align:center">Page handlers: use the personal link your campaign manager sent you.</p>
   </form>
 </div>
 <script>
 (function () {
-  var mode = 'in', first = false, shown = false;
+  var mode = 'in', first = false, shown = false, canReset = false, wait = 0, tick; // modes: in, up, ask (email for a code), code (code + new password)
   function $l(id) { return document.getElementById(id); }
   function setMode(m) {
     mode = m;
     [].forEach.call(document.querySelectorAll('#ltabs button'), function (b) { b.classList.toggle('on', b.dataset.m === m); });
     [].forEach.call(document.querySelectorAll('.lup'), function (el) { el.classList.toggle('hidden', m !== 'up' || (first && el.classList.contains('lcode'))); });
-    $l('lpass').setAttribute('autocomplete', m === 'up' ? 'new-password' : 'current-password');
-    $l('lgo').textContent = m === 'up' ? (first ? 'Create admin account' : 'Create account') : 'Sign in';
+    var reset = m === 'ask' || m === 'code';
+    function show(id, on) { $l(id).classList.toggle('hidden', !on); }
+    show('ltabs', !reset && !first); show('lpassf', m !== 'ask'); show('lforgot', m === 'in'); show('lback', reset); show('lagain', m === 'code'); show('lsent', m === 'code');
+    document.querySelector('.lotp').classList.toggle('hidden', m !== 'code');
+    $l('lpass').required = m !== 'ask'; $l('lotp').required = m === 'code'; $l('lemail').readOnly = m === 'code';
+    $l('lpassl').textContent = m === 'code' ? 'New password (8+ characters)' : 'Password';
+    $l('lpass').setAttribute('autocomplete', m === 'up' || m === 'code' ? 'new-password' : 'current-password');
+    $l('lgo').textContent = { up: first ? 'Create admin account' : 'Create account', ask: 'Email me a code', code: 'Set password and sign in' }[m] || 'Sign in';
+    if (!first) $l('lsub').textContent = { ask: 'Enter your work email and we will send you a code.', code: 'Enter the code and choose a new password.' }[m] || 'Sign in to manage your campaigns.';
     $l('lerr').classList.add('hidden');
+  }
+  function showErr(t) { $l('lerr').textContent = t; $l('lerr').classList.remove('hidden'); }
+  function post(fn, d) {
+    return fetch('/api/rpc', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fn: fn, args: [d] }) }).then(function (r) { return r.json(); });
+  }
+  function countdown() {
+    clearInterval(tick); wait = 60;
+    function draw() { $l('lagain').disabled = wait > 0; $l('lagain').textContent = wait > 0 ? 'New code in ' + wait + 's' : 'Send a new code'; if (wait-- <= 0) clearInterval(tick); }
+    draw(); tick = setInterval(draw, 1000);
+  }
+  function askCode() {
+    var email = $l('lemail').value.trim();
+    $l('lgo').disabled = true;
+    post('requestPasswordCode', { email: email }).then(function (j) {
+      $l('lgo').disabled = false;
+      if (j.error) return showErr(j.error);
+      setMode('code'); countdown(); $l('lpass').value = ''; $l('lotp').value = ''; $l('lotp').focus();
+      $l('lsent').textContent = j.result.demoCode ? 'Test copy: no email is sent. Your code is ' + j.result.demoCode :
+        'If ' + email + ' has an account, a code is on its way. It works for 10 minutes. Check spam too. Nothing after a few minutes? Ask your admin to reset your password.';
+    }).catch(function () { $l('lgo').disabled = false; showErr('Network error, try again.'); });
   }
   window.__showLogin = function () {
     $l('login').classList.remove('hidden');
     if (shown) return; shown = true;
     fetch('/api/rpc?fn=publicConfig').then(function (r) { return r.json(); }).then(function (c) {
       if (c.error) { $l('lerr').textContent = c.error; $l('lerr').classList.remove('hidden'); return; }
-      first = !!c.firstUser;
+      first = !!c.firstUser; canReset = !!c.reset;
       if (c.domain) $l('lemail').placeholder = 'you@' + c.domain;
-      if (first) { $l('lsub').textContent = 'Welcome! Create the first account — you will be the admin.'; $l('ltabs').classList.add('hidden'); setMode('up'); }
+      if (first) { $l('lsub').textContent = 'Welcome! Create the first account — you will be the admin.'; setMode('up'); }
     });
   };
   document.addEventListener('DOMContentLoaded', function () {
     $l('ltabs').onclick = function (e) { var b = e.target.closest('button'); if (b) setMode(b.dataset.m); };
+    $l('lforgot').onclick = function () { if (canReset) { setMode('ask'); $l('lemail').focus(); } else showErr('Ask your admin to reset your password: they can do it in Team & settings.'); };
+    $l('lback').onclick = function () { $l('lpass').value = ''; setMode('in'); };
+    $l('lagain').onclick = askCode;
     $l('lform').onsubmit = function (e) {
       e.preventDefault();
-      var d = { email: $l('lemail').value, password: $l('lpass').value, name: $l('lname').value, code: $l('lcode').value };
+      if (mode === 'ask') return askCode();
+      var d = { email: $l('lemail').value, password: $l('lpass').value, name: $l('lname').value, code: mode === 'code' ? $l('lotp').value : $l('lcode').value };
       $l('lgo').disabled = true;
-      fetch('/api/rpc', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fn: mode === 'up' ? 'signup' : 'login', args: [d] }) })
-        .then(function (r) { return r.json(); }).then(function (j) {
+      post({ up: 'signup', code: 'resetWithCode' }[mode] || 'login', d)
+        .then(function (j) {
           $l('lgo').disabled = false;
           if (j.error) { $l('lerr').textContent = j.error; $l('lerr').classList.remove('hidden'); } else location.reload();
         }).catch(function () { $l('lgo').disabled = false; $l('lerr').textContent = 'Network error, try again.'; $l('lerr').classList.remove('hidden'); });

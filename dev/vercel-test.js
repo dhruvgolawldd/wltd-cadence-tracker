@@ -273,6 +273,72 @@ test('handler links use the wldd address, also when the old wltd address is used
   assert.strictEqual(handler.linkBase({ headers: { host: 'localhost:3000' } }), 'http://localhost:3000');
 });
 
+test('forgot password: emailed code sets a new password; limits, expiry, single use, no account leaks', async () => {
+  const s = freshDb();
+  const keep = { ...process.env }, realFetch = global.fetch, mails = [];
+  global.fetch = async (url, o) => { assert.strictEqual(url, 'https://api.resend.com/emails'); mails.push(JSON.parse(o.body)); return { ok: true }; };
+  const ask = (email) => call('requestPasswordCode', [{ email }]);
+  const use = (code, password = 'brandnewpass', jar = {}) => call('resetWithCode', [{ email: 'Boss@wldd.in', code, password }], jar);
+  const lastCode = () => mails[mails.length - 1].text.match(/\d{6}/)[0];
+  const wrong = (c) => String((+c + 1) % 1000000).padStart(6, '0');
+  const later = (t) => s.db.query("UPDATE password_codes SET sent_at = sent_at - $1::interval, window_start = window_start - $1::interval, expires_at = expires_at - $1::interval", [t]);
+  try {
+    const old = {};
+    await call('signup', [{ name: 'Boss', email: 'boss@wldd.in', password: 'longenough' }], old);
+    delete process.env.RESEND_API_KEY; delete process.env.MAIL_FROM;
+    assert.strictEqual((await call('publicConfig', [], {}, { method: 'GET' })).body.reset, false);
+    assert.strictEqual((await ask('boss@wldd.in')).status, 400, 'off until email is set up');
+    Object.assign(process.env, { RESEND_API_KEY: 'k', MAIL_FROM: 'T <t@wldd.in>' });
+    assert.strictEqual((await call('publicConfig', [], {}, { method: 'GET' })).body.reset, true);
+
+    const known = await ask('BOSS@wldd.in'), unknown = await ask('nobody@wldd.in');
+    assert.deepStrictEqual(known.body, { result: { sent: true } }); assert.deepStrictEqual(unknown.body, known.body);
+    assert.strictEqual(mails.length, 1); assert.deepStrictEqual(mails[0].to, ['boss@wldd.in']);
+    assert.ok(!mails[0].subject.match(/\d/));
+    const stored = (await s.db.query('SELECT code_hash FROM password_codes')).rows[0].code_hash;
+    assert.ok(!stored.includes(lastCode()), 'only a hash is stored');
+    assert.deepStrictEqual((await ask('boss@wldd.in')).body, known.body); assert.strictEqual(mails.length, 1, 'one a minute');
+
+    let c = lastCode();
+    assert.strictEqual((await use(c, 'short')).status, 400);
+    assert.strictEqual((await use(wrong(c))).status, 400);
+    const jar = {};
+    assert.strictEqual((await use(c, 'brandnewpass', jar)).status, 200);
+    assert.strictEqual((await call('apiListCampaigns', [], jar)).status, 200, 'signed in');
+    assert.strictEqual((await call('apiListCampaigns', [], old)).status, 401, 'old sessions are signed out');
+    assert.strictEqual((await call('login', [{ email: 'boss@wldd.in', password: 'longenough' }])).status, 401);
+    assert.strictEqual((await use(c)).status, 400, 'single use');
+
+    await later('2 minutes'); await ask('boss@wldd.in'); c = lastCode();
+    for (let i = 0; i < 5; i++) assert.strictEqual((await use(wrong(c))).status, 400);
+    assert.strictEqual((await use(c)).status, 400, 'locked after 5 wrong tries');
+
+    await later('2 minutes'); await ask('boss@wldd.in'); c = lastCode(); await later('11 minutes');
+    assert.strictEqual((await use(c)).status, 400, 'expired');
+
+    await ask('boss@wldd.in'); c = lastCode();
+    await call('apiAccountChangePassword', ['brandnewpass', 'changedagain'], jar);
+    assert.strictEqual((await use(c)).status, 400, 'a password change cancels the code');
+
+    await later('2 minutes'); await ask('boss@wldd.in'); assert.strictEqual(mails.length, 5);
+    await later('2 minutes'); await ask('boss@wldd.in'); assert.strictEqual(mails.length, 5, 'five an hour');
+    await later('1 hour'); await ask('boss@wldd.in'); assert.strictEqual(mails.length, 6);
+    assert.strictEqual((await use(lastCode())).status, 200);
+
+    // Only test copies without email show a code, and only for the demo account.
+    delete process.env.RESEND_API_KEY; await later('2 hours');
+    await s.createUser('owner@wldd.in', 'Demo', auth.hashPassword('demo-password'));
+    process.env.VERCEL_ENV = 'production';
+    assert.strictEqual((await ask('owner@wldd.in')).status, 400);
+    process.env.VERCEL_ENV = 'preview';
+    assert.deepStrictEqual((await ask('boss@wldd.in')).body, { result: { sent: true } });
+    assert.match((await ask('owner@wldd.in')).body.result.demoCode, /^\d{6}$/);
+  } finally {
+    global.fetch = realFetch;
+    for (const k of ['RESEND_API_KEY', 'MAIL_FROM', 'VERCEL_ENV']) { if (keep[k] === undefined) delete process.env[k]; else process.env[k] = keep[k]; }
+  }
+});
+
 (async () => {
   const quiet = console.log; console.log = (...a) => { if (!/mail skipped/.test(a[0])) quiet(...a); };
   for (const [name, fn] of tests) {
