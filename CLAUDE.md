@@ -1,5 +1,7 @@
 # WLDD Satellites Tracker — working rules
 
+Start by reading [`HANDOVER.md`](HANDOVER.md): where everything lives, what is built, decisions made and open ideas.
+
 The dashboard is in daily use. Never push to `main` and never deploy to production without the owner's go-ahead.
 
 1. Work on a branch (`claude/<topic>`), commit there, and open a pull request into `main`.
